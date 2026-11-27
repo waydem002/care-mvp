@@ -1,5 +1,6 @@
 import { getStaffMembers } from "@/lib/queries";
 import StaffForm from "@/components/StaffForm";
+import StaffRow from "@/components/StaffRow";
 
 const roleLabels: Record<string, string> = {
   nurse: "Nurse",
@@ -30,25 +31,19 @@ export default async function StaffPage() {
               <th className="px-4 py-3">Can cover</th>
               <th className="px-4 py-3">Phone</th>
               <th className="px-4 py-3">Email</th>
+              <th className="px-4 py-3"></th>
             </tr>
           </thead>
           <tbody>
             {staff.length === 0 && (
               <tr>
-                <td colSpan={6} className="px-4 py-10 text-center text-sm text-muted">
+                <td colSpan={7} className="px-4 py-10 text-center text-sm text-muted">
                   No staff members yet — add the first one above.
                 </td>
               </tr>
             )}
             {staff.map((s) => (
-              <tr key={s.id} className="border-b border-border last:border-0">
-                <td className="px-4 py-3 font-medium text-ink">{s.full_name}</td>
-                <td className="px-4 py-3 text-ink">{roleLabels[s.role] ?? s.role}</td>
-                <td className="px-4 py-3 text-ink">{s.staff_type === "cleaning" ? "Cleaning" : "Care"}{s.usual_shift === "spaet" ? " · Spätdienst" : ""}</td>
-                <td className="px-4 py-3 text-ink">{s.can_cover ? "Yes" : "—"}</td>
-                <td className="px-4 py-3 text-ink">{s.phone ?? "—"}</td>
-                <td className="px-4 py-3 text-ink">{s.email ?? "—"}</td>
-              </tr>
+              <StaffRow key={s.id} staff={s} />
             ))}
           </tbody>
         </table>

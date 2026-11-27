@@ -2,6 +2,7 @@
 
 import { planWeekStatuses, type PlanStaff, type PlanStatus } from "@/lib/planner";
 import { revalidatePath } from "next/cache";
+import { buildDayPlan } from "@/lib/dayplan";
 import { createClient } from "@/lib/supabase/server";
 
 export async function generateTodayReminders() {
@@ -639,6 +640,7 @@ export async function planWeekAutomatically(weekStartKey: string): Promise<{
 
   const staff = (staffRes.data ?? []) as PlanStaff[];
   const autoIds = new Set(staff.filter((x) => x.planning_mode === "auto").map((x) => x.id));
+  const cleaningIds = new Set(staff.filter((x) => x.staff_type === "cleaning").map((x) => x.id));
 
   // 1) copy visits of automatically planned staff.
   // A visit that was covered ("Vertretung für X") goes back to its usual carer X.
@@ -660,7 +662,7 @@ export async function planWeekAutomatically(weekStartKey: string): Promise<{
       notes = (v.notes as string).replace(/( · )?Vertretung für .*$/, "") || null;
       sequence = 100000 + restoredCounter++; // re-sorted by time below
     }
-    if (!autoIds.has(staffId)) continue;
+    if (!autoIds.has(staffId) || cleaningIds.has(staffId)) continue; // cleaning is built from the client weekly list below
     const date = addDaysKey(v.visit_date, 7);
     if (have.has(`${staffId}:${v.patient_id}:${date}:${(v.scheduled_time ?? "").slice(0, 5)}`)) continue;
     if (usedSeq.has(`${staffId}:${date}:${sequence}`)) continue;
@@ -704,8 +706,15 @@ export async function planWeekAutomatically(weekStartKey: string): Promise<{
     if (error) throw new Error(error.message);
   }
 
+  // Cleaning: only the clients who are due in this week (weekly / every 2 weeks), at their usual time.
+  let cleaning = 0;
+  for (let i = 0; i < 5; i++) {
+    const r = await fillDayFromUsual(addDaysKey(weekStartKey, i), "cleaning");
+    cleaning += r.created;
+  }
+
   revalidatePath("/tours");
-  return { created: rows.length, saturday: plan.saturday, sunday: plan.sunday, newWeekdayOff: plan.newWeekdayOff };
+  return { created: rows.length + cleaning, saturday: plan.saturday, sunday: plan.sunday, newWeekdayOff: plan.newWeekdayOff };
 }
 
 
@@ -814,6 +823,7 @@ export async function setDayStatus(
   }
   revalidatePath("/tours");
   revalidatePath("/tours/grid");
+  revalidatePath("/tours/grid/month");
 }
 
 
@@ -821,13 +831,16 @@ export async function setDayStatus(
 export async function addVisitsBatch(
   staffId: string,
   visitDate: string,
-  rows: { patientId: string; start: string; end: string; tags: string[] }[]
+  rows: { patientId: string; start: string; end: string; tags: string[]; services?: string[] }[]
 ) {
   const supabase = createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
   if (rows.length === 0) return;
+
+  const { data: who } = await supabase.from("staff_members").select("staff_type").eq("id", staffId).single();
+  const isCleaner = who?.staff_type === "cleaning";
 
   const { data: last } = await supabase
     .from("visits")
@@ -848,8 +861,9 @@ export async function addVisitsBatch(
       scheduled_time: r.start || null,
       end_time: r.end || null,
       duration_minutes: r.start ? minutesBetween(r.start, r.end || null) : null,
-      visit_type: "care",
-      tags: r.tags ?? [],
+      visit_type: isCleaner || r.tags?.includes("reinigung") ? "other" : "care",
+      tags: isCleaner && !(r.tags ?? []).includes("reinigung") ? [...(r.tags ?? []), "reinigung"] : r.tags ?? [],
+      services: r.services ?? [],
       created_by: user?.id ?? null,
     };
   });
@@ -913,5 +927,213 @@ export async function skipClientWeek(patientId: string, weekStartKey: string, on
     const { error } = await supabase.from("schedule_skips").delete().eq("patient_id", patientId).eq("week_start", weekStartKey);
     if (error) throw new Error(error.message);
   }
+  revalidatePath("/tours");
+}
+
+
+// Hand over a carer's whole day to another carer (e.g. when she is FREI). Times stay the same.
+export async function moveDayVisits(fromStaffId: string, toStaffId: string, dateKey: string, permanent = false) {
+  const supabase = createClient();
+  const { data: from } = await supabase.from("staff_members").select("full_name").eq("id", fromStaffId).single();
+  const { data: list, error } = await supabase
+    .from("visits")
+    .select("id, notes")
+    .eq("staff_member_id", fromStaffId)
+    .eq("visit_date", dateKey);
+  if (error) throw new Error(error.message);
+  if (!list || list.length === 0) return;
+
+  const { data: last } = await supabase
+    .from("visits")
+    .select("sequence_order")
+    .eq("staff_member_id", toStaffId)
+    .eq("visit_date", dateKey)
+    .order("sequence_order", { ascending: false })
+    .limit(1);
+  let seq = (last?.[0]?.sequence_order ?? 0) + 1;
+  const cover = from?.full_name ? `Vertretung für ${from.full_name}` : "Vertretung";
+
+  for (const v of list) {
+    const cleaned = ((v.notes as string | null) ?? "").replace(/( · )?Vertretung für .*$/, "") || null;
+    const notes = permanent ? cleaned : v.notes ? `${v.notes} · ${cover}` : cover;
+    const { error: uErr } = await supabase
+      .from("visits")
+      .update({ staff_member_id: toStaffId, sequence_order: seq++, notes })
+      .eq("id", v.id);
+    if (uErr) throw new Error(uErr.message);
+  }
+  await supabase.rpc("reorder_visits", { p_staff: toStaffId, p_date: dateKey });
+  revalidatePath("/tours");
+  revalidatePath("/tours/day");
+}
+
+
+// One click: put every client who is due and still unassigned on their usual carer, at their usual time.
+// Clients whose usual carer is off that day (FREI / holiday) or who have no history stay in the list.
+export async function fillDayFromUsual(dateKey: string, kind?: "care" | "cleaning"): Promise<{ created: number; left: number }> {
+  const plan = await buildDayPlan(dateKey);
+  const offIds = new Set(plan.columns.filter((c) => c.off).map((c) => c.id));
+  const byStaff = new Map<string, { patientId: string; start: string; end: string; tags: string[]; services: string[] }[]>();
+  let left = 0;
+
+  for (const item of plan.pool.filter((x) => x.remaining > 0 && (!kind || x.kind === kind))) {
+    const u = item.usual;
+    if (!u || offIds.has(u.staffId)) {
+      left += item.remaining;
+      continue;
+    }
+    const list = byStaff.get(u.staffId) ?? [];
+    for (let i = 0; i < item.remaining; i++) {
+      list.push({ patientId: item.patientId, start: u.start ?? "", end: u.end ?? "", tags: u.tags, services: u.services });
+    }
+    byStaff.set(u.staffId, list);
+  }
+
+  let created = 0;
+  for (const [staffId, rows] of Array.from(byStaff.entries())) {
+    await addVisitsBatch(staffId, dateKey, rows);
+    created += rows.length;
+  }
+  revalidatePath("/tours/day");
+  revalidatePath("/tours");
+  return { created, left };
+}
+
+
+// ---------------------------------------------------------------------------
+// Tidy-up: edit, deactivate and delete clients and staff
+// ---------------------------------------------------------------------------
+export async function updatePatient(
+  id: string,
+  data: { full_name: string; pflegegrad: number | null; phone: string; address: string }
+) {
+  const supabase = createClient();
+  const name = data.full_name.trim();
+  if (!name) throw new Error("Name is required");
+  const { error } = await supabase
+    .from("patients")
+    .update({
+      full_name: name,
+      pflegegrad: data.pflegegrad,
+      phone: data.phone.trim() || null,
+      address: data.address.trim() || null,
+    })
+    .eq("id", id);
+  if (error) throw new Error(error.message);
+  revalidatePath("/patients");
+  revalidatePath("/tours");
+}
+
+export async function setPatientActive(id: string, active: boolean) {
+  const supabase = createClient();
+  const { error } = await supabase.from("patients").update({ active }).eq("id", id);
+  if (error) throw new Error(error.message);
+  revalidatePath("/patients");
+  revalidatePath("/tours");
+}
+
+// Real delete only for a client that was never planned (typo, duplicate). Otherwise: deactivate.
+export async function deletePatientIfUnused(id: string): Promise<{ ok: boolean; message: string }> {
+  const supabase = createClient();
+  const [{ count: visits }, { count: meds }] = await Promise.all([
+    supabase.from("visits").select("id", { count: "exact", head: true }).eq("patient_id", id),
+    supabase.from("medications").select("id", { count: "exact", head: true }).eq("patient_id", id),
+  ]);
+  if ((visits ?? 0) > 0 || (meds ?? 0) > 0) {
+    return {
+      ok: false,
+      message: `This client has ${visits ?? 0} planned visit(s) and ${meds ?? 0} medication(s). Deactivate instead, or use the data-protection deletion on the client page.`,
+    };
+  }
+  const { error } = await supabase.from("patients").delete().eq("id", id);
+  if (error) return { ok: false, message: error.message };
+  revalidatePath("/patients");
+  revalidatePath("/tours");
+  return { ok: true, message: "Deleted." };
+}
+
+export async function updateStaffMember(
+  id: string,
+  data: { full_name: string; role: string; staff_type: "care" | "cleaning"; can_cover: boolean; phone: string; email: string }
+) {
+  const supabase = createClient();
+  const name = data.full_name.trim();
+  if (!name) throw new Error("Name is required");
+  const { error } = await supabase
+    .from("staff_members")
+    .update({
+      full_name: name,
+      role: data.role,
+      staff_type: data.staff_type,
+      can_cover: data.can_cover,
+      phone: data.phone.trim() || null,
+      email: data.email.trim() || null,
+    })
+    .eq("id", id);
+  if (error) throw new Error(error.message);
+  revalidatePath("/staff");
+  revalidatePath("/tours");
+}
+
+export async function setStaffActive(id: string, active: boolean) {
+  const supabase = createClient();
+  const { error } = await supabase.from("staff_members").update({ active }).eq("id", id);
+  if (error) throw new Error(error.message);
+  revalidatePath("/staff");
+  revalidatePath("/tours");
+}
+
+export async function deleteStaffIfUnused(id: string): Promise<{ ok: boolean; message: string }> {
+  const supabase = createClient();
+  const { count: visits } = await supabase.from("visits").select("id", { count: "exact", head: true }).eq("staff_member_id", id);
+  if ((visits ?? 0) > 0) {
+    return { ok: false, message: `This staff member has ${visits} planned visit(s). Deactivate instead, so old plans keep the name.` };
+  }
+  const { error } = await supabase.from("staff_members").delete().eq("id", id);
+  if (error) return { ok: false, message: error.message };
+  revalidatePath("/staff");
+  revalidatePath("/tours");
+  return { ok: true, message: "Deleted." };
+}
+
+
+// How often Carmen cleans at a client: every week, or every 2 weeks (phase kept from the existing rhythm).
+export async function setCleaningInterval(patientId: string, interval: 1 | 2) {
+  const supabase = createClient();
+  const { data: rows } = await supabase.from("client_schedule").select("anchor_week").eq("patient_id", patientId).eq("kind", "cleaning");
+  const anchor = interval > 1 ? rows?.find((r) => r.anchor_week)?.anchor_week ?? weekStartOfToday() : null;
+  const { error } = await supabase
+    .from("client_schedule")
+    .update({ interval_weeks: interval, anchor_week: anchor })
+    .eq("patient_id", patientId)
+    .eq("kind", "cleaning");
+  if (error) throw new Error(error.message);
+  revalidatePath("/tours/clients");
+  revalidatePath("/tours");
+}
+
+function weekStartOfToday(): string {
+  const d = new Date();
+  d.setUTCHours(0, 0, 0, 0);
+  d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+  return d.toISOString().slice(0, 10);
+}
+
+// Clients who must be visited at an exact time or inside a time window (e.g. insulin, fixed shifts).
+export async function addTimeWindow(patientId: string, label: string, from: string, to: string) {
+  const supabase = createClient();
+  if (!patientId || !from) throw new Error("Client and time are required");
+  const end = to && to >= from ? to : from;
+  const { error } = await supabase.from("client_time_windows").insert({ patient_id: patientId, label: label.trim(), from_time: from, to_time: end });
+  if (error) throw new Error(error.message);
+  revalidatePath("/tours/clients");
+  revalidatePath("/tours");
+}
+
+export async function deleteTimeWindow(id: string) {
+  const supabase = createClient();
+  const { error } = await supabase.from("client_time_windows").delete().eq("id", id);
+  if (error) throw new Error(error.message);
+  revalidatePath("/tours/clients");
   revalidatePath("/tours");
 }

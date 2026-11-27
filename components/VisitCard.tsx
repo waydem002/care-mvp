@@ -3,6 +3,8 @@
 import { useTransition } from "react";
 import { updateVisitStatus, deleteVisit } from "@/lib/actions";
 import VisitMoveMenu from "@/components/VisitMoveMenu";
+import { usePlanOptions } from "@/components/PlanOptions";
+import { describeWindows, windowOk } from "@/lib/windows";
 import type { Visit } from "@/lib/types";
 
 const visitTypeLabels: Record<string, string> = {
@@ -33,6 +35,9 @@ const statusStyles: Record<string, string> = {
 };
 
 export default function VisitCard({ visit, position }: { visit: Visit; position?: number }) {
+  const { windows } = usePlanOptions();
+  const wOk = windowOk(visit, windows ?? {});
+  const wText = describeWindows(windows?.[visit.patient_id]);
   const [isPending, startTransition] = useTransition();
 
   return (
@@ -53,6 +58,11 @@ export default function VisitCard({ visit, position }: { visit: Visit; position?
             {visit.status}
           </span>
           <span className="text-[11px] text-muted">{visitTypeLabels[visit.visit_type] ?? visit.visit_type}</span>
+          {wOk === true && <span title={`Fixed time: ${wText}`} className="rounded-full bg-sky-100 px-2 py-0.5 text-[11px] font-medium text-sky-800">🔒 {wText}</span>}
+          {wOk === false && <span title="Visit is outside the client's time window" className="rounded-full bg-red-100 px-2 py-0.5 text-[11px] font-semibold text-red-800">⚠ needs {wText}</span>}
+          {visit.services?.map((sv) => (
+            <span key={sv} className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-medium text-emerald-800">{sv}</span>
+          ))}
           {visit.tags?.map((t) => (
             <span key={t} className="rounded-full bg-paper px-2 py-0.5 text-[11px] font-medium text-ink">
               {tagLabels[t] ?? t}

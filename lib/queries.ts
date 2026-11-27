@@ -1,5 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
-import type { Reminder, Patient, Medication, Consent, DeletionRequest, AuditLogEntry, StaffMember, Shift, Visit, TourDayStatus, Absence, ClientScheduleRow, BookingRequest, InsuranceRate, Document } from "@/lib/types";
+import type { Reminder, Patient, Medication, Consent, DeletionRequest, AuditLogEntry, StaffMember, Shift, Visit, TourDayStatus, Absence, ClientScheduleRow, Service, TimeWindow, BookingRequest, InsuranceRate, Document } from "@/lib/types";
 
 function startAndEndOfDay(date = new Date()) {
   const start = new Date(date);
@@ -197,6 +197,7 @@ type VisitRow = {
   notes: string | null;
   end_time: string | null;
   tags: string[] | null;
+  services: string[] | null;
   companion_name: string | null;
   staff_members: { full_name: string } | null;
   patients: { full_name: string; address: string | null } | null;
@@ -226,6 +227,7 @@ export async function getVisitsForWeek(startDateKey: string, endDateKey: string)
     notes: r.notes,
     end_time: r.end_time ?? null,
     tags: r.tags ?? [],
+    services: r.services ?? [],
     companion_name: r.companion_name ?? null,
     staff_name: r.staff_members?.full_name ?? "Unknown",
     patient_name: r.patients?.full_name ?? "Unknown",
@@ -337,7 +339,7 @@ export async function getAbsences(fromKey?: string, toKey?: string): Promise<Abs
 
 export async function getClientSchedule(): Promise<{ rows: ClientScheduleRow[]; tableMissing: boolean }> {
   const supabase = createClient();
-  const { data, error } = await supabase.from("client_schedule").select("patient_id, weekday, kind, visits_per_day");
+  const { data, error } = await supabase.from("client_schedule").select("patient_id, weekday, kind, visits_per_day, interval_weeks, anchor_week");
   if (error) return { rows: [], tableMissing: true };
   return { rows: data as ClientScheduleRow[], tableMissing: false };
 }
@@ -347,4 +349,54 @@ export async function getScheduleSkips(weekStartKey: string): Promise<string[]> 
   const { data, error } = await supabase.from("schedule_skips").select("patient_id").eq("week_start", weekStartKey);
   if (error) return [];
   return (data ?? []).map((r: any) => r.patient_id as string);
+}
+
+
+export async function getServices(): Promise<Service[]> {
+  const supabase = createClient();
+  const { data, error } = await supabase.from("services").select("id, name, minutes").eq("active", true).order("sort_order");
+  if (error) return [];
+  return data as Service[];
+}
+
+// Recent visits before a date (default: last 5 weeks). Used to suggest each client's usual time.
+export async function getRecentVisits(beforeKey: string, days = 35): Promise<Visit[]> {
+  const from = new Date(beforeKey + "T00:00:00Z");
+  from.setUTCDate(from.getUTCDate() - days);
+  const fromKey = from.toISOString().slice(0, 10);
+  const supabase = createClient();
+  const { data, error } = await supabase
+    .from("visits")
+    .select("*, staff_members(full_name), patients(full_name, address)")
+    .gte("visit_date", fromKey)
+    .lt("visit_date", beforeKey)
+    .order("visit_date", { ascending: false });
+  if (error) return [];
+  return (data as unknown as VisitRow[]).map((r) => ({
+    id: r.id,
+    staff_member_id: r.staff_member_id,
+    patient_id: r.patient_id,
+    visit_date: r.visit_date,
+    sequence_order: r.sequence_order,
+    scheduled_time: r.scheduled_time,
+    duration_minutes: r.duration_minutes,
+    visit_type: r.visit_type,
+    status: r.status,
+    notes: r.notes,
+    end_time: r.end_time ?? null,
+    tags: r.tags ?? [],
+    services: r.services ?? [],
+    companion_name: r.companion_name ?? null,
+    staff_name: r.staff_members?.full_name ?? "Unknown",
+    patient_name: r.patients?.full_name ?? "Unknown",
+    patient_address: r.patients?.address ?? null,
+  })) as Visit[];
+}
+
+
+export async function getTimeWindows(): Promise<TimeWindow[]> {
+  const supabase = createClient();
+  const { data, error } = await supabase.from("client_time_windows").select("id, patient_id, label, from_time, to_time").order("from_time");
+  if (error) return [];
+  return (data ?? []).map((r: any) => ({ ...r, from_time: String(r.from_time).slice(0, 5), to_time: String(r.to_time).slice(0, 5) })) as TimeWindow[];
 }

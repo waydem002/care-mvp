@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { getVisitsForWeek, getStaffMembers, getPatients, getTourDayStatusForWeek, getAbsences, getClientSchedule, getScheduleSkips } from "@/lib/queries";
+import { getVisitsForWeek, getStaffMembers, getPatients, getTourDayStatusForWeek, getAbsences, getClientSchedule, getScheduleSkips, getServices, getTimeWindows } from "@/lib/queries";
+import { toWindowMap } from "@/lib/windows";
 import { computeDue } from "@/lib/schedule";
 import SkipButton from "@/components/SkipButton";
 import { findGaps, carersWithoutWeekdayOff } from "@/lib/coverage";
@@ -28,7 +29,7 @@ export default async function ToursPage({
   const startKey = toDateKey(weekDates[0]);
   const endKey = toDateKey(weekDates[6]);
 
-  const [visits, staff, patients, dayStatus, absences, schedule, skips] = await Promise.all([
+  const [visits, staff, patients, dayStatus, absences, schedule, skips, services, windowList] = await Promise.all([
     getVisitsForWeek(startKey, endKey),
     getStaffMembers(),
     getPatients(),
@@ -36,10 +37,13 @@ export default async function ToursPage({
     getAbsences(startKey, endKey),
     getClientSchedule(),
     getScheduleSkips(startKey),
+    getServices(),
+    getTimeWindows(),
   ]);
 
   const patientNames = new Map(patients.map((p) => [p.id, p.full_name]));
-  const dueByDate = computeDue(weekDates.map((d) => toDateKey(d)), schedule.rows, visits, skips, patientNames);
+  const cleaningIds = new Set(staff.filter((x) => x.staff_type === "cleaning").map((x) => x.id));
+  const dueByDate = computeDue(weekDates.map((d) => toDateKey(d)), schedule.rows, visits, skips, patientNames, cleaningIds);
   const missingByDate = Object.entries(dueByDate)
     .map(([date, items]) => [date, items.filter((i) => !i.skipped && i.assigned < i.required)] as const)
     .filter(([, items]) => items.length > 0);
@@ -87,8 +91,9 @@ export default async function ToursPage({
 
   return (
     <PlanOptionsProvider
+      windows={toWindowMap(windowList)}
       staff={staff.filter((x) => x.active).map((x) => ({ id: x.id, name: x.full_name }))}
-      patients={patients.map((x) => ({ id: x.id, name: x.full_name }))}
+      patients={patients.filter((x) => x.active).map((x) => ({ id: x.id, name: x.full_name }))}
     >
     <div>
       <div className="mb-6 flex items-center justify-between">
@@ -112,6 +117,12 @@ export default async function ToursPage({
       </div>
 
       <div className="mb-6 flex flex-wrap items-center gap-3">
+        <Link
+          href={`/tours/day?date=${startKey}`}
+          className="rounded-md bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand-dark"
+        >
+          Day board
+        </Link>
         <Link
           href="/tours/clients"
           className="rounded-md border border-border px-4 py-2 text-sm font-medium text-ink hover:bg-paper"
@@ -280,8 +291,9 @@ export default async function ToursPage({
       </div>
 
       <BatchVisitForm
+        services={services}
         staff={staff.filter((x) => x.active).map((x) => ({ id: x.id, name: x.full_name }))}
-        patients={patients.map((x) => ({ id: x.id, name: x.full_name }))}
+        patients={patients.filter((x) => x.active).map((x) => ({ id: x.id, name: x.full_name }))}
         existing={visits.map((v) => ({
           id: v.id,
           staff_member_id: v.staff_member_id,

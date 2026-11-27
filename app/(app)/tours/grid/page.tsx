@@ -36,6 +36,7 @@ export default async function WeekGridPage({ searchParams }: { searchParams: { w
         </div>
         <div className="flex gap-2">
           <Link href={`/tours?week=${keys[0]}`} className="rounded-md border border-border px-3 py-2 text-sm text-ink hover:bg-paper">← Tours</Link>
+          <Link href={`/tours/grid/month?month=${keys[0].slice(0, 7)}`} className="rounded-md bg-brand px-3 py-2 text-sm font-medium text-white hover:bg-brand-dark">Monthly plan</Link>
           <Link href={`/tours/grid?week=${toDateKey(prev)}`} className="rounded-md border border-border px-3 py-2 text-sm text-ink hover:bg-paper">← Prev week</Link>
           <Link href={`/tours/grid?week=${toDateKey(next)}`} className="rounded-md border border-border px-3 py-2 text-sm text-ink hover:bg-paper">Next week →</Link>
         </div>

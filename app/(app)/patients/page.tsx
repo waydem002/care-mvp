@@ -1,6 +1,6 @@
-import Link from "next/link";
 import { getPatients } from "@/lib/queries";
 import PatientForm from "@/components/PatientForm";
+import PatientRow from "@/components/PatientRow";
 
 export default async function PatientsPage() {
   const patients = await getPatients();
@@ -21,27 +21,19 @@ export default async function PatientsPage() {
               <th className="px-4 py-3">Pflegegrad</th>
               <th className="px-4 py-3">Phone</th>
               <th className="px-4 py-3">Address</th>
+              <th className="px-4 py-3"></th>
             </tr>
           </thead>
           <tbody>
             {patients.length === 0 && (
               <tr>
-                <td colSpan={4} className="px-4 py-10 text-center text-sm text-muted">
+                <td colSpan={5} className="px-4 py-10 text-center text-sm text-muted">
                   No patients yet — add the first one above.
                 </td>
               </tr>
             )}
             {patients.map((p) => (
-              <tr key={p.id} className="border-b border-border last:border-0 hover:bg-paper/60">
-                <td className="px-4 py-3">
-                  <Link href={`/patients/${p.id}`} className="font-medium text-brand hover:underline">
-                    {p.full_name}
-                  </Link>
-                </td>
-                <td className="px-4 py-3 text-ink">{p.pflegegrad ?? "—"}</td>
-                <td className="px-4 py-3 text-ink">{p.phone ?? "—"}</td>
-                <td className="px-4 py-3 text-ink">{p.address ?? "—"}</td>
-              </tr>
+              <PatientRow key={p.id} patient={p} />
             ))}
           </tbody>
         </table>

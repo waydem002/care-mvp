@@ -9,7 +9,6 @@ const links = [
   { href: "/patients", label: "Patients" },
   { href: "/reminders", label: "Reminder schedule" },
   { href: "/staff", label: "Staff" },
-  { href: "/schedule", label: "Schedule" },
   { href: "/tours", label: "Tours" },
   { href: "/absences", label: "Absences" },
   { href: "/requests", label: "Booking requests" },

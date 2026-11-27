@@ -127,6 +127,7 @@ export type Visit = {
   notes: string | null;
   end_time: string | null;
   tags: string[];
+  services: string[];
   companion_name: string | null;
   staff_name?: string;
   patient_name?: string;
@@ -195,4 +196,11 @@ export type ClientScheduleRow = {
   weekday: number; // 1 = Monday … 7 = Sunday
   kind: "care" | "cleaning";
   visits_per_day: number;
+  interval_weeks: number; // 1 = every week, 2 = every second week
+  anchor_week: string | null; // a Monday on which the client is due (for interval > 1)
 };
+
+export type TimeWindow = { id: string; patient_id: string; label: string; from_time: string; to_time: string };
+
+
+export type Service = { id: string; name: string; minutes: number };

@@ -13,6 +13,8 @@ const labels: Record<Status, string> = {
   buerodienst: "Büro",
 };
 
+const short: Record<Status, string> = { frei: "F", fd: "FD", sd: "SD", abenddienst: "A", buerodienst: "B" };
+
 const colours: Record<Status, string> = {
   frei: "bg-red-100 text-red-800",
   fd: "bg-sky-100 text-sky-800",
@@ -27,7 +29,11 @@ export default function GridCell({
   active,
   absence,
   visitCount,
+  compact = false,
+  alignRight = false,
 }: {
+  compact?: boolean;
+  alignRight?: boolean;
   staffId: string;
   dateKey: string;
   active: Status[];
@@ -39,16 +45,26 @@ export default function GridCell({
 
   return (
     <details className="group relative">
-      <summary className="flex min-h-[44px] cursor-pointer list-none flex-wrap content-start gap-1 rounded-md border border-border bg-surface p-1.5 hover:bg-paper">
+      <summary
+        className={`flex cursor-pointer list-none flex-wrap content-start gap-0.5 rounded-md border border-border bg-surface hover:bg-paper ${
+          compact ? "min-h-[30px] p-0.5" : "min-h-[44px] gap-1 p-1.5"
+        }`}
+      >
         {active.map((s) => (
-          <span key={s} className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${colours[s]}`}>{labels[s]}</span>
+          <span key={s} className={`rounded font-semibold ${compact ? "px-1 text-[10px]" : "px-1.5 py-0.5 text-[11px]"} ${colours[s]}`}>
+            {compact ? short[s] : labels[s]}
+          </span>
         ))}
-        {absence && <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-800">{absence}</span>}
-        {active.length === 0 && !absence && (
+        {absence && (
+          <span className={`rounded bg-amber-100 font-semibold text-amber-800 ${compact ? "px-1 text-[10px]" : "px-1.5 py-0.5 text-[11px]"}`}>
+            {compact ? absence.slice(0, 1) : absence}
+          </span>
+        )}
+        {active.length === 0 && !absence && !compact && (
           <span className="text-[11px] text-muted">{visitCount > 0 ? `${visitCount} visits` : "—"}</span>
         )}
       </summary>
-      <div className="absolute left-0 top-full z-20 mt-1 w-40 space-y-1 rounded-md border border-border bg-surface p-2 shadow-md">
+      <div className={`absolute top-full z-20 mt-1 w-40 space-y-1 rounded-md border border-border bg-surface p-2 shadow-md ${alignRight ? "right-0" : "left-0"}`}>
         {all.map((s) => {
           const on = active.includes(s);
           return (

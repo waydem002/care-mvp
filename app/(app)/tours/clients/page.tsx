@@ -1,12 +1,14 @@
 import Link from "next/link";
-import { getClientSchedule, getPatients } from "@/lib/queries";
+import { getClientSchedule, getPatients, getTimeWindows } from "@/lib/queries";
+import FrequencySelect from "@/components/FrequencySelect";
+import TimeWindowManager from "@/components/TimeWindowManager";
 import ScheduleCell from "@/components/ScheduleCell";
 
 const days = ["MON", "DIE", "MIT", "DON", "FRI", "SAM", "SON"];
 
 export default async function ClientSchedulePage() {
-  const [{ rows, tableMissing }, patients] = await Promise.all([getClientSchedule(), getPatients()]);
-  const sorted = [...patients].sort((a, b) => a.full_name.localeCompare(b.full_name, "de"));
+  const [{ rows, tableMissing }, patients, windows] = await Promise.all([getClientSchedule(), getPatients(), getTimeWindows()]);
+  const sorted = patients.filter((p) => p.active).sort((a, b) => a.full_name.localeCompare(b.full_name, "de"));
   const value = (pid: string, wd: number, kind: "care" | "cleaning") =>
     rows.find((r) => r.patient_id === pid && r.weekday === wd && r.kind === kind)?.visits_per_day ?? 0;
 
@@ -21,6 +23,7 @@ export default async function ClientSchedulePage() {
               <tr className="border-b border-border bg-paper text-xs font-medium uppercase tracking-wide text-muted">
                 <th className="px-3 py-2.5">Client</th>
                 {days.map((d) => (<th key={d} className="w-20 px-2 py-2.5 text-center">{d}</th>))}
+                {kind === "cleaning" && <th className="px-3 py-2.5">How often</th>}
               </tr>
             </thead>
             <tbody>
@@ -32,6 +35,14 @@ export default async function ClientSchedulePage() {
                       <ScheduleCell patientId={p.id} weekday={i + 1} kind={kind} value={value(p.id, i + 1, kind)} max={max} />
                     </td>
                   ))}
+                  {kind === "cleaning" && (
+                    <td className="px-3 py-1">
+                      <FrequencySelect
+                        patientId={p.id}
+                        value={(rows.find((r) => r.patient_id === p.id && r.kind === "cleaning")?.interval_weeks ?? 1) as 1 | 2}
+                      />
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -60,8 +71,12 @@ export default async function ClientSchedulePage() {
         </div>
       )}
 
-      {section("care", "Care visits (number of visits per day)", 3)}
-      {section("cleaning", "Cleaning (Carmen)", 1)}
+      <div className="mb-8">
+        <TimeWindowManager patients={sorted.map((p) => ({ id: p.id, name: p.full_name }))} windows={windows} />
+      </div>
+
+      {section("care", "Care visits (number of visits per day)", 4)}
+      {section("cleaning", "Cleaning (Carmen) — most clients every 2 weeks", 1)}
     </div>
   );
 }

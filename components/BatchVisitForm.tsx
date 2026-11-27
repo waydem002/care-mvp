@@ -2,6 +2,8 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { addVisitsBatch, deleteVisit, updateVisitTime } from "@/lib/actions";
+import TimeInput from "@/components/TimeInput";
+import type { Service } from "@/lib/types";
 
 type Opt = { id: string; name: string };
 type ExistingVisit = {
@@ -13,7 +15,7 @@ type ExistingVisit = {
   end_time: string | null;
   tags: string[];
 };
-type Draft = { key: number; patientId: string; start: string; end: string; tags: string[] };
+type Draft = { key: number; patientId: string; start: string; end: string; tags: string[]; services: string[]; endTouched: boolean };
 
 const tagOptions: { value: string; label: string }[] = [
   { value: "duschen", label: "Duschen" },
@@ -22,6 +24,12 @@ const tagOptions: { value: string; label: string }[] = [
   { value: "termin", label: "Termin" },
   { value: "kkh", label: "KKH" },
 ];
+
+function addMinutes(start: string, minutes: number): string {
+  const [h, m] = start.split(":").map(Number);
+  const total = h * 60 + m + minutes;
+  return `${String(Math.floor(total / 60) % 24).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+}
 
 function mins(t: string): number | null {
   if (!t) return null;
@@ -40,7 +48,9 @@ export default function BatchVisitForm({
   existing,
   weekDates,
   due,
+  services,
 }: {
+  services: Service[];
   due: Record<string, DueInfo[]>;
   staff: Opt[];
   patients: Opt[];
@@ -113,11 +123,35 @@ export default function BatchVisitForm({
   };
 
   function addRow() {
-    setDrafts((d) => [...d, { key: counter, patientId: "", start: "", end: "", tags: [] }]);
+    setDrafts((d) => [...d, { key: counter, patientId: "", start: "", end: "", tags: [], services: [], endTouched: false }]);
     setCounter((c) => c + 1);
   }
+  const serviceMinutes = (names: string[]) => names.reduce((n, nm) => n + (services.find((x) => x.name === nm)?.minutes ?? 0), 0);
+
   function update(key: number, patch: Partial<Draft>) {
-    setDrafts((d) => d.map((r) => (r.key === key ? { ...r, ...patch } : r)));
+    setDrafts((d) =>
+      d.map((r) => {
+        if (r.key !== key) return r;
+        const next = { ...r, ...patch };
+        // The end time follows start + the minutes of the chosen services, until it is typed by hand.
+        if (!next.endTouched && next.start && next.services.length > 0) {
+          const total = serviceMinutes(next.services);
+          if (total > 0) next.end = addMinutes(next.start, total);
+        }
+        return next;
+      })
+    );
+  }
+  function toggleService(key: number, name: string) {
+    setDrafts((d) =>
+      d.map((r) => {
+        if (r.key !== key) return r;
+        const svc = r.services.includes(name) ? r.services.filter((x) => x !== name) : [...r.services, name];
+        const next = { ...r, services: svc };
+        if (!next.endTouched && next.start && svc.length > 0) next.end = addMinutes(next.start, serviceMinutes(svc));
+        return next;
+      })
+    );
   }
   function toggleTag(key: number, tag: string) {
     setDrafts((d) =>
@@ -133,7 +167,7 @@ export default function BatchVisitForm({
     setMessage(null);
     startTransition(async () => {
       try {
-        await addVisitsBatch(staffId, date, valid.map((d) => ({ patientId: d.patientId, start: d.start, end: d.end, tags: d.tags })));
+        await addVisitsBatch(staffId, date, valid.map((d) => ({ patientId: d.patientId, start: d.start, end: d.end, tags: d.tags, services: d.services })));
         setMessage(`${valid.length} visit${valid.length === 1 ? "" : "s"} added.`);
         setDrafts([]);
       } catch {
@@ -184,10 +218,25 @@ export default function BatchVisitForm({
                       return o.hide ? null : <option key={p.id} value={p.id}>{o.label}</option>;
                     })}
                   </select>
-                  <input type="time" className={inputClass} value={d.start} onChange={(e) => update(d.key, { start: e.target.value })} />
-                  <input type="time" className={inputClass} value={d.end} onChange={(e) => update(d.key, { end: e.target.value })} />
+                  <TimeInput className={inputClass} value={d.start} onChange={(v) => update(d.key, { start: v })} />
+                  <TimeInput className={inputClass} value={d.end} onChange={(v) => update(d.key, { end: v, endTouched: true })} />
                   <button type="button" onClick={() => setDrafts((x) => x.filter((r) => r.key !== d.key))} className="text-xs text-muted hover:text-ink">Remove</button>
                 </div>
+                {services.length > 0 && (
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                    {services.map((sv) => (
+                      <button
+                        key={sv.id}
+                        type="button"
+                        onClick={() => toggleService(d.key, sv.name)}
+                        className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${d.services.includes(sv.name) ? "border-emerald-600 bg-emerald-600 text-white" : "border-border text-ink hover:bg-paper"}`}
+                      >
+                        {sv.name} · {sv.minutes}
+                      </button>
+                    ))}
+                    {d.services.length > 0 && <span className="text-[11px] text-muted">= {serviceMinutes(d.services)} min</span>}
+                  </div>
+                )}
                 <div className="mt-1.5 flex flex-wrap gap-1.5">
                   {tagOptions.map((t) => (
                     <button
@@ -253,8 +302,8 @@ export default function BatchVisitForm({
                 </div>
                 {editingId === r.id && (
                   <div className="mt-1 flex items-center gap-2">
-                    <input type="time" className="rounded border border-border bg-surface px-1.5 py-1 text-xs" value={editStart} onChange={(e) => setEditStart(e.target.value)} />
-                    <input type="time" className="rounded border border-border bg-surface px-1.5 py-1 text-xs" value={editEnd} onChange={(e) => setEditEnd(e.target.value)} />
+                    <TimeInput className="w-20 rounded border border-border bg-surface px-1.5 py-1 text-xs" value={editStart} onChange={setEditStart} />
+                    <TimeInput className="w-20 rounded border border-border bg-surface px-1.5 py-1 text-xs" value={editEnd} onChange={setEditEnd} />
                     <button
                       type="button"
                       disabled={isPending}
