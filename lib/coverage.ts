@@ -43,8 +43,11 @@ export function findGaps(
   const absentReason = (staffId: string, date: string): string | null => {
     const a = absences.find((x) => x.staff_member_id === staffId && x.start_date <= date && x.end_date >= date);
     if (a) return reasonLabels[a.absence_type] ?? "abwesend";
-    const st = dayStatus.find((x) => x.staff_member_id === staffId && x.status_date === date && x.status === "frei");
-    return st ? "FREI" : null;
+    const st = dayStatus.find(
+      (x) => x.staff_member_id === staffId && x.status_date === date && (x.status === "frei" || x.status === "urlaub" || x.status === "krank")
+    );
+    if (!st) return null;
+    return st.status === "urlaub" ? "Urlaub" : st.status === "krank" ? "krank" : "FREI";
   };
 
   const gaps: Gap[] = [];
@@ -106,7 +109,7 @@ export function carersWithoutWeekdayOff(
     if (!s.active || s.staff_type !== "care") return false;
     const hasOff = weekdayKeys.some(
       (k) =>
-        dayStatus.some((d) => d.staff_member_id === s.id && d.status_date === k && d.status === "frei") ||
+        dayStatus.some((d) => d.staff_member_id === s.id && d.status_date === k && (d.status === "frei" || d.status === "urlaub" || d.status === "krank")) ||
         absences.some((a) => a.staff_member_id === s.id && a.start_date <= k && a.end_date >= k)
     );
     return !hasOff;

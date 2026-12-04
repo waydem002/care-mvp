@@ -22,6 +22,10 @@ body {
 
 /* Printable tour plans: hide app chrome, one carer per sheet. Page size is set by the print page itself. */
 @media print {
+  * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
   html,
   body {
     background: #fff !important;

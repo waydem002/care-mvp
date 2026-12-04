@@ -31,7 +31,7 @@ export default async function WeekGridPage({ searchParams }: { searchParams: { w
         <div>
           <h1 className="text-2xl font-semibold text-ink">Who works when — week of {weekDates[0].toLocaleDateString("de-DE", { day: "numeric", month: "long" })}</h1>
           <p className="mt-1 text-sm text-muted">
-            Click a cell to set FREI, FD, SD, Abend or Büro. Any carer can get any shift on any day. FREI replaces a shift. Holidays and sick days come from the Absences page.
+            Click a cell to set FREI, Urlaub, Krank, FD, SD, Abend, Büro or Beratung. Any carer can get any shift on any day. FREI, Urlaub and Krank replace a shift. Longer holidays or sick leave can also be entered on the Absences page.
           </p>
         </div>
         <div className="flex gap-2">

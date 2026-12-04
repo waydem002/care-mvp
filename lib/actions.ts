@@ -790,7 +790,7 @@ export async function toggleEveningDuty(staffId: string, dateKey: string, on: bo
 export async function setDayStatus(
   staffId: string,
   dateKey: string,
-  status: "frei" | "fd" | "sd" | "abenddienst" | "buerodienst",
+  status: "frei" | "fd" | "sd" | "abenddienst" | "buerodienst" | "urlaub" | "krank" | "beratung",
   on: boolean
 ) {
   const supabase = createClient();
@@ -803,8 +803,15 @@ export async function setDayStatus(
       .eq("status", status);
     if (error) throw new Error(error.message);
   } else {
-    const clear = status === "frei" ? ["fd", "sd", "abenddienst"] : ["frei"];
-    if (status !== "buerodienst") {
+    // Off days (FREI / Urlaub / Krank) exclude each other and every work status.
+    // Shifts and tasks (FD, SD, Abend, Büro, Beratung) can be combined, but switch an off day off.
+    const OFF = ["frei", "urlaub", "krank"];
+    const WORK = ["fd", "sd", "abenddienst"];
+    const TASK = ["buerodienst", "beratung"];
+    let clear: string[] = [];
+    if (OFF.includes(status)) clear = [...OFF.filter((x) => x !== status), ...WORK, ...TASK];
+    else clear = OFF;
+    if (clear.length > 0) {
       const { error: delErr } = await supabase
         .from("tour_day_status")
         .delete()
@@ -1136,4 +1143,35 @@ export async function deleteTimeWindow(id: string) {
   if (error) throw new Error(error.message);
   revalidatePath("/tours/clients");
   revalidatePath("/tours");
+}
+
+
+// Put a client on Carmen's cleaning list: an existing client, or a new one typed in by name.
+export async function addCleaningClient(input: { patientId?: string; newName?: string; weekday: number; interval: 1 | 2 }) {
+  const supabase = createClient();
+  let patientId = input.patientId ?? "";
+  if (!patientId) {
+    const name = (input.newName ?? "").trim();
+    if (!name) throw new Error("Choose a client or type a name");
+    const { data, error } = await supabase.from("patients").insert({ full_name: name }).select("id").single();
+    if (error || !data) throw new Error(error?.message ?? "Could not create the client");
+    patientId = data.id as string;
+  }
+  const { error } = await supabase.from("client_schedule").upsert(
+    [
+      {
+        patient_id: patientId,
+        weekday: input.weekday,
+        kind: "cleaning",
+        visits_per_day: 1,
+        interval_weeks: input.interval,
+        anchor_week: input.interval > 1 ? weekStartOfToday() : null,
+      },
+    ],
+    { onConflict: "patient_id,weekday,kind" }
+  );
+  if (error) throw new Error(error.message);
+  revalidatePath("/tours/clients");
+  revalidatePath("/tours");
+  revalidatePath("/patients");
 }

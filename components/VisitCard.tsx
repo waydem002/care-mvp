@@ -5,6 +5,7 @@ import { updateVisitStatus, deleteVisit } from "@/lib/actions";
 import VisitMoveMenu from "@/components/VisitMoveMenu";
 import { usePlanOptions } from "@/components/PlanOptions";
 import { describeWindows, windowOk } from "@/lib/windows";
+import { isSpecial, specialInfo } from "@/lib/special";
 import type { Visit } from "@/lib/types";
 
 const visitTypeLabels: Record<string, string> = {
@@ -41,10 +42,19 @@ export default function VisitCard({ visit, position }: { visit: Visit; position?
   const [isPending, startTransition] = useTransition();
 
   return (
-    <div className="flex items-start justify-between gap-2 rounded-md border border-border bg-surface px-3 py-2">
+    <div
+      className={`flex items-start justify-between gap-2 rounded-md px-3 py-2 ${
+        isSpecial(visit.patient_entry_type) ? `border-2 ${specialInfo[visit.patient_entry_type].box}` : "border border-border bg-surface"
+      }`}
+    >
       <div className="min-w-0">
         <p className="text-sm font-medium text-ink">
-          {position ?? visit.sequence_order}. {visit.patient_name}
+          {position ?? visit.sequence_order}.{" "}
+          {isSpecial(visit.patient_entry_type) ? (
+            <span className={`font-bold ${specialInfo[visit.patient_entry_type].text}`}>{specialInfo[visit.patient_entry_type].label}</span>
+          ) : (
+            visit.patient_name
+          )}
           {visit.scheduled_time && (
             <span className="ml-1.5 font-normal text-muted">
               {visit.scheduled_time.slice(0, 5)}

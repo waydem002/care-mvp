@@ -1,4 +1,5 @@
 import type { Visit } from "@/lib/types";
+import { OFFICIAL_PAUSE_MINUTES, isSpecial } from "@/lib/special";
 
 function toMin(t: string | null): number | null {
   if (!t) return null;
@@ -22,7 +23,8 @@ export function formatMinutes(total: number): string {
 }
 
 export function daySummary(visits: Visit[]) {
-  const total = visits.reduce((n, v) => n + visitMinutes(v), 0);
+  const clientVisits = visits.filter((v) => !isSpecial(v.patient_entry_type));
+  const total = clientVisits.reduce((n, v) => n + visitMinutes(v), 0);
   const starts = visits.map((v) => v.scheduled_time?.slice(0, 5)).filter(Boolean) as string[];
   const ends = visits.map((v) => (v.end_time ?? v.scheduled_time)?.slice(0, 5)).filter(Boolean) as string[];
   starts.sort();
@@ -31,7 +33,11 @@ export function daySummary(visits: Visit[]) {
   const last = ends[ends.length - 1] ?? null;
   const fm = toMin(first);
   const lm = toMin(last);
-  // Working time = from the first start to the last end of the day; `total` is the sum of the visits only.
   const span = fm !== null && lm !== null && lm > fm ? lm - fm : 0;
-  return { count: visits.length, total, span, first, last };
+  // Break rule: 30 minutes are the official break and already part of the day;
+  // only break time beyond 30 minutes is taken off the working time.
+  const pause = visits.filter((v) => v.patient_entry_type === "pause").reduce((n, v) => n + visitMinutes(v), 0);
+  const deducted = Math.max(0, pause - OFFICIAL_PAUSE_MINUTES);
+  const net = Math.max(0, span - deducted);
+  return { count: clientVisits.length, total, span, pause, deducted, net, first, last };
 }

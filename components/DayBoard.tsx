@@ -2,7 +2,8 @@
 
 import { useState, useTransition } from "react";
 import { addVisitsBatch, assignVisitToStaff, deleteVisit, fillDayFromUsual, moveDayVisits, reorderVisits } from "@/lib/actions";
-import type { Column, PoolItem } from "@/lib/dayplan";
+import type { Column, PoolItem, SpecialEntry } from "@/lib/dayplan";
+import { specialInfo, isSpecial } from "@/lib/special";
 import type { Visit } from "@/lib/types";
 import TimeInput from "@/components/TimeInput";
 import { updateVisitTime } from "@/lib/actions";
@@ -33,11 +34,14 @@ function overlapIds(visits: Visit[]): Set<string> {
   return out;
 }
 
-export default function DayBoard({ dateKey, columns, pool, windows }: { dateKey: string; columns: Column[]; pool: PoolItem[]; windows: WindowMap }) {
+export default function DayBoard({ dateKey, columns, pool, specials, windows }: { dateKey: string; columns: Column[]; pool: PoolItem[]; specials: SpecialEntry[]; windows: WindowMap }) {
   const [permanent, setPermanent] = useState(false);
   const [over, setOver] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [hideDone, setHideDone] = useState(false);
+  const [compact, setCompact] = useState(true);
+  const [specialTimes, setSpecialTimes] = useState<Record<string, { start: string; end: string }>>({});
+  const [times, setTimes] = useState<Record<string, { start: string; end: string }>>({});
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editStart, setEditStart] = useState("");
   const [editEnd, setEditEnd] = useState("");
@@ -45,13 +49,26 @@ export default function DayBoard({ dateKey, columns, pool, windows }: { dateKey:
 
   const staffOptions = columns.map((c) => ({ id: c.id, name: c.name }));
 
+  const keyOf = (item: PoolItem) => `${item.patientId}-${item.kind}`;
+  // The time shown in the client list: what was typed there, otherwise the client's usual time.
+  const timesOf = (item: PoolItem) => times[keyOf(item)] ?? { start: item.usual?.start ?? "", end: item.usual?.end ?? "" };
+
   function assignClient(item: PoolItem, staffId: string) {
     const u = item.usual;
+    const t = timesOf(item);
     startTransition(() =>
       addVisitsBatch(staffId, dateKey, [
-        { patientId: item.patientId, start: u?.start ?? "", end: u?.end ?? "", tags: u?.tags ?? (item.kind === "cleaning" ? ["reinigung"] : []), services: u?.services ?? [] },
+        { patientId: item.patientId, start: t.start, end: t.end, tags: u?.tags ?? (item.kind === "cleaning" ? ["reinigung"] : []), services: u?.services ?? [] },
       ])
     );
+  }
+
+  const defaultSpecial = (sp: SpecialEntry) => (sp.entryType === "pause" ? { start: "12:00", end: "12:30" } : { start: "", end: "" });
+  const specialTimesOf = (sp: SpecialEntry) => specialTimes[sp.patientId] ?? defaultSpecial(sp);
+
+  function assignSpecial(sp: SpecialEntry, staffId: string) {
+    const t = specialTimesOf(sp);
+    startTransition(() => addVisitsBatch(staffId, dateKey, [{ patientId: sp.patientId, start: t.start, end: t.end, tags: [], services: [] }]));
   }
 
   function onColumnDrop(e: React.DragEvent, col: Column) {
@@ -60,7 +77,10 @@ export default function DayBoard({ dateKey, columns, pool, windows }: { dateKey:
     const raw = e.dataTransfer.getData(MIME);
     if (!raw) return;
     const data = JSON.parse(raw);
-    if (data.type === "client") {
+    if (data.type === "special") {
+      const sp = specials.find((x) => x.patientId === data.patientId);
+      if (sp) assignSpecial(sp, col.id);
+    } else if (data.type === "client") {
       const item = pool.find((p) => p.patientId === data.patientId);
       if (item) assignClient(item, col.id);
     } else if (data.type === "visit" && data.fromStaffId !== col.id) {
@@ -102,13 +122,17 @@ export default function DayBoard({ dateKey, columns, pool, windows }: { dateKey:
           <input type="checkbox" checked={permanent} onChange={(e) => setPermanent(e.target.checked)} />
           Moves between carers stay for next week (otherwise they are a cover for this day)
         </label>
+        <label className="flex items-center gap-2 text-muted">
+          <input type="checkbox" checked={compact} onChange={(e) => setCompact(e.target.checked)} />
+          Compact view
+        </label>
         {isPending && <span className="text-muted">Saving…</span>}
         {message && <span className="text-muted">{message}</span>}
       </div>
 
       <div className="flex gap-3">
         {/* client pool: red = not assigned, orange = partly, green = finished */}
-        <aside className="sticky top-4 h-fit w-64 shrink-0 rounded-lg border border-border bg-surface">
+        <aside className="sticky top-4 h-fit w-56 shrink-0 rounded-lg border border-border bg-surface">
           <div className="border-b border-border bg-paper px-3 py-2.5">
             <h2 className="text-sm font-semibold text-ink">Clients due today</h2>
             <p className="text-xs text-muted">
@@ -124,6 +148,52 @@ export default function DayBoard({ dateKey, columns, pool, windows }: { dateKey:
               Hide finished clients
             </label>
           </div>
+          {specials.length > 0 && (
+            <div className="border-b border-border p-2">
+              <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted">Pause · Büro · Abend</p>
+              <ul className="space-y-1.5">
+                {specials.map((sp) => {
+                  const info = specialInfo[sp.entryType];
+                  const t = specialTimesOf(sp);
+                  return (
+                    <li
+                      key={sp.patientId}
+                      draggable
+                      onDragStart={(e) => {
+                        e.dataTransfer.effectAllowed = "move";
+                        e.dataTransfer.setData(MIME, JSON.stringify({ type: "special", patientId: sp.patientId }));
+                      }}
+                      className={`cursor-grab rounded-md border-2 px-2 py-1 text-[12px] active:cursor-grabbing ${info.box}`}
+                    >
+                      <div className={`font-bold ${info.text}`}>{info.label}</div>
+                      <div className="mt-1 flex items-center gap-1">
+                        <TimeInput
+                          className="w-[3.4rem] rounded border border-border bg-surface px-1 py-0.5 text-[11px] text-ink"
+                          value={t.start}
+                          onChange={(v) => setSpecialTimes((x) => ({ ...x, [sp.patientId]: { ...specialTimesOf(sp), start: v } }))}
+                        />
+                        <span className="text-[11px] text-muted">–</span>
+                        <TimeInput
+                          className="w-[3.4rem] rounded border border-border bg-surface px-1 py-0.5 text-[11px] text-ink"
+                          value={t.end}
+                          onChange={(v) => setSpecialTimes((x) => ({ ...x, [sp.patientId]: { ...specialTimesOf(sp), end: v } }))}
+                        />
+                      </div>
+                      <select
+                        value=""
+                        disabled={isPending}
+                        onChange={(e) => e.target.value && assignSpecial(sp, e.target.value)}
+                        className="mt-1 w-full rounded border border-border bg-surface px-1 py-0.5 text-[11px] text-ink"
+                      >
+                        <option value="">Add to…</option>
+                        {columns.filter((c) => c.type === "care").map((c) => (<option key={c.id} value={c.id}>{c.name}</option>))}
+                      </select>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
           <ul className="max-h-[70vh] space-y-1.5 overflow-y-auto p-2">
             {pool.length === 0 && <li className="px-1 py-3 text-sm text-muted">No client is due on this day.</li>}
             {[...pool]
@@ -138,7 +208,7 @@ export default function DayBoard({ dateKey, columns, pool, windows }: { dateKey:
                     e.dataTransfer.effectAllowed = "move";
                     e.dataTransfer.setData(MIME, JSON.stringify({ type: "client", patientId: p.patientId }));
                   }}
-                  className={`rounded-md border px-2.5 py-1.5 text-sm ${
+                  className={`rounded-md border px-2 py-1 text-[13px] ${
                     state === 0
                       ? "cursor-grab border-red-300 bg-red-50 active:cursor-grabbing"
                       : state === 1
@@ -167,10 +237,20 @@ export default function DayBoard({ dateKey, columns, pool, windows }: { dateKey:
                   {state !== 2 && windows[p.patientId] && (
                     <div className="text-[11px] font-semibold text-sky-800">🔒 fixed: {describeWindows(windows[p.patientId])}</div>
                   )}
-                  {state !== 2 && p.usual && (
-                    <div className="text-[11px] text-muted">
-                      usual {p.usual.start ?? "no time"}
-                      {p.usual.end ? `–${p.usual.end}` : ""}
+                  {state !== 2 && (
+                    <div className="mt-1 flex items-center gap-1" onDragStart={(e) => e.stopPropagation()}>
+                      <TimeInput
+                        className="w-[3.4rem] rounded border border-border bg-surface px-1 py-0.5 text-[11px] text-ink"
+                        value={timesOf(p).start}
+                        onChange={(v) => setTimes((t) => ({ ...t, [keyOf(p)]: { ...timesOf(p), start: v } }))}
+                      />
+                      <span className="text-[11px] text-muted">–</span>
+                      <TimeInput
+                        className="w-[3.4rem] rounded border border-border bg-surface px-1 py-0.5 text-[11px] text-ink"
+                        value={timesOf(p).end}
+                        onChange={(v) => setTimes((t) => ({ ...t, [keyOf(p)]: { ...timesOf(p), end: v } }))}
+                      />
+                      {p.usual && <span className="text-[10px] text-muted">usual</span>}
                     </div>
                   )}
                   {state !== 2 && (
@@ -197,14 +277,20 @@ export default function DayBoard({ dateKey, columns, pool, windows }: { dateKey:
         </aside>
 
         {/* carer columns */}
-        <div className="flex min-w-0 flex-1 gap-3 overflow-x-auto pb-4">
-          {columns.map((col) => {
+        <div className="flex min-w-0 flex-1 gap-2 overflow-x-auto pb-4">
+          {columns.map((col, idx) => {
             const clash = overlapIds(col.visits);
+            const firstOff = col.off && idx > 0 && !columns[idx - 1].off;
             const sum = daySummary(col.visits);
-            const total = sum.span;
+            const total = sum.net;
             return (
+              <div key={col.id} className="flex shrink-0 gap-2">
+              {firstOff && (
+                <div className="flex w-6 shrink-0 items-start justify-center rounded-md bg-red-50 pt-3">
+                  <span className="text-[11px] font-semibold tracking-wide text-red-800" style={{ writingMode: "vertical-rl" }}>OFF TODAY</span>
+                </div>
+              )}
               <section
-                key={col.id}
                 onDragOver={(e) => {
                   if (e.dataTransfer.types.includes(MIME)) {
                     e.preventDefault();
@@ -213,12 +299,12 @@ export default function DayBoard({ dateKey, columns, pool, windows }: { dateKey:
                 }}
                 onDragLeave={() => setOver((o) => (o === col.id ? null : o))}
                 onDrop={(e) => onColumnDrop(e, col)}
-                className={`w-60 shrink-0 rounded-lg border bg-surface ${over === col.id ? "border-brand ring-2 ring-brand" : "border-border"} ${col.off ? "opacity-70" : ""}`}
+                className={`${compact ? "w-40" : "w-48"} shrink-0 rounded-lg border bg-surface ${over === col.id ? "border-brand ring-2 ring-brand" : "border-border"} ${col.off ? "opacity-70" : ""}`}
               >
-                <div className="border-b border-border bg-paper px-3 py-2">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-sm font-semibold text-ink">{col.name}</h3>
-                    <span className="text-[11px] text-muted">
+                <div className="border-b border-border bg-paper px-2 py-1.5">
+                  <div className="flex items-center justify-between gap-1">
+                    <h3 className="text-[13px] font-semibold text-ink">{col.name}</h3>
+                    <span className="text-right text-[10px] leading-tight text-muted">
                       {col.visits.length} visits{total > 0 ? ` · ${formatMinutes(total)}` : ""}
                     </span>
                   </div>
@@ -236,16 +322,16 @@ export default function DayBoard({ dateKey, columns, pool, windows }: { dateKey:
                       value=""
                       disabled={isPending}
                       onChange={(e) => e.target.value && startTransition(() => moveDayVisits(col.id, e.target.value, dateKey, permanent))}
-                      className="mt-1.5 w-full rounded border border-border bg-surface px-1.5 py-1 text-[11px] text-ink"
+                      className="mt-1 w-full rounded border border-border bg-surface px-1 py-0.5 text-[10px] text-ink"
                     >
-                      <option value="">Hand the whole day to…</option>
+                      <option value="">Hand day to…</option>
                       {staffOptions.filter((o) => o.id !== col.id).map((o) => (
                         <option key={o.id} value={o.id}>{o.name}</option>
                       ))}
                     </select>
                   )}
                 </div>
-                <ul className="min-h-[80px] space-y-1.5 p-2">
+                <ul className="min-h-[80px] space-y-1 p-1.5">
                   {col.visits.map((v) => (
                     <li
                       key={v.id}
@@ -256,25 +342,33 @@ export default function DayBoard({ dateKey, columns, pool, windows }: { dateKey:
                       }}
                       onDragOver={(e) => e.dataTransfer.types.includes(MIME) && e.preventDefault()}
                       onDrop={(e) => onVisitDrop(e, col, v)}
-                      className={`cursor-grab rounded-md border px-2.5 py-1.5 text-sm active:cursor-grabbing ${clash.has(v.id) || windowOk(v, windows) === false ? "border-red-400 bg-red-50" : "border-border bg-surface"}`}
+                      className={`cursor-grab rounded-md border px-1.5 py-0.5 leading-tight active:cursor-grabbing ${
+                        isSpecial(v.patient_entry_type)
+                          ? `border-2 ${specialInfo[v.patient_entry_type].box}`
+                          : clash.has(v.id) || windowOk(v, windows) === false
+                          ? "border-red-400 bg-red-50"
+                          : "border-border bg-surface"
+                      } ${compact ? "text-[12px]" : "text-[13px] py-1"}`}
                     >
-                      <div className="flex items-start justify-between gap-2">
-                        <span className="font-medium text-ink">{v.patient_name}</span>
+                      <div className="flex items-start justify-between gap-1">
+                        <span className={`min-w-0 break-words ${isSpecial(v.patient_entry_type) ? `font-bold ${specialInfo[v.patient_entry_type].text}` : "font-medium text-ink"}`}>
+                          {isSpecial(v.patient_entry_type) ? specialInfo[v.patient_entry_type].label : v.patient_name}
+                        </span>
                         <button
                           type="button"
                           title="Remove"
                           disabled={isPending}
                           onClick={() => window.confirm(`Remove ${v.patient_name}?`) && startTransition(() => deleteVisit(v.id))}
-                          className="text-xs text-muted hover:text-red-700"
+                          className="text-[11px] text-muted hover:text-red-700"
                         >
                           ✕
                         </button>
                       </div>
                       {editingId === v.id ? (
-                        <div className="mt-1 flex items-center gap-1">
-                          <TimeInput className="w-14 rounded border border-border bg-surface px-1 py-0.5 text-xs" value={editStart} onChange={setEditStart} />
+                        <div className="mt-0.5 flex items-center gap-1">
+                          <TimeInput className="w-11 rounded border border-border bg-surface px-1 py-0.5 text-[11px]" value={editStart} onChange={setEditStart} />
                           <span className="text-xs text-muted">–</span>
-                          <TimeInput className="w-14 rounded border border-border bg-surface px-1 py-0.5 text-xs" value={editEnd} onChange={setEditEnd} />
+                          <TimeInput className="w-11 rounded border border-border bg-surface px-1 py-0.5 text-[11px]" value={editEnd} onChange={setEditEnd} />
                           <button
                             type="button"
                             disabled={isPending}
@@ -303,7 +397,7 @@ export default function DayBoard({ dateKey, columns, pool, windows }: { dateKey:
                       )}
                       {windowOk(v, windows) === true && <div className="text-[10px] font-semibold text-sky-800">🔒 {describeWindows(windows[v.patient_id])}</div>}
                       {windowOk(v, windows) === false && <div className="text-[10px] font-semibold text-red-700">⚠ needs {describeWindows(windows[v.patient_id])}</div>}
-                      {(v.services?.length > 0 || v.tags?.length > 0) && (
+                      {!compact && (v.services?.length > 0 || v.tags?.length > 0) && (
                         <div className="mt-0.5 flex flex-wrap gap-1">
                           {v.services?.map((s) => (<span key={s} className="rounded-full bg-emerald-100 px-1.5 text-[10px] text-emerald-800">{s}</span>))}
                           {v.tags?.map((t) => (<span key={t} className="rounded-full bg-gray-100 px-1.5 text-[10px] text-ink">{t}</span>))}
@@ -312,15 +406,21 @@ export default function DayBoard({ dateKey, columns, pool, windows }: { dateKey:
                     </li>
                   ))}
                 </ul>
-                <div className="border-t border-border bg-paper px-3 py-2 text-xs text-ink">
-                  <div className="font-semibold">Working time: {formatMinutes(sum.span)}</div>
+                <div className="border-t border-border bg-paper px-2 py-1.5 text-[11px] leading-tight text-ink">
+                  <div className="font-semibold">Working time: {formatMinutes(sum.net)}</div>
                   <div className="text-muted">
                     {sum.first ? `${sum.first}–${sum.last} · ` : ""}
                     {sum.count} visit{sum.count === 1 ? "" : "s"}
                     {sum.total > 0 ? ` · ${formatMinutes(sum.total)} with clients` : ""}
                   </div>
+                  {sum.pause > 0 && (
+                    <div className={sum.deducted > 0 ? "font-semibold text-amber-800" : "text-muted"}>
+                      Pause {sum.pause} min{sum.deducted > 0 ? ` · ${sum.deducted} min over 30 taken off` : " (within the official 30)"}
+                    </div>
+                  )}
                 </div>
               </section>
+              </div>
             );
           })}
         </div>

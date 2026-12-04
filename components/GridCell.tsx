@@ -3,7 +3,7 @@
 import { useTransition } from "react";
 import { setDayStatus } from "@/lib/actions";
 
-type Status = "frei" | "fd" | "sd" | "abenddienst" | "buerodienst";
+type Status = "frei" | "fd" | "sd" | "abenddienst" | "buerodienst" | "urlaub" | "krank" | "beratung";
 
 const labels: Record<Status, string> = {
   frei: "FREI",
@@ -11,9 +11,12 @@ const labels: Record<Status, string> = {
   sd: "SD",
   abenddienst: "Abend",
   buerodienst: "Büro",
+  urlaub: "Urlaub",
+  krank: "Krank",
+  beratung: "Beratung",
 };
 
-const short: Record<Status, string> = { frei: "F", fd: "FD", sd: "SD", abenddienst: "A", buerodienst: "B" };
+const short: Record<Status, string> = { frei: "F", fd: "FD", sd: "SD", abenddienst: "A", buerodienst: "B", urlaub: "U", krank: "K", beratung: "Be" };
 
 const colours: Record<Status, string> = {
   frei: "bg-red-100 text-red-800",
@@ -21,6 +24,9 @@ const colours: Record<Status, string> = {
   sd: "bg-violet-100 text-violet-800",
   abenddienst: "bg-indigo-100 text-indigo-800",
   buerodienst: "bg-gray-200 text-gray-800",
+  urlaub: "bg-amber-100 text-amber-800",
+  krank: "bg-rose-200 text-rose-900",
+  beratung: "bg-teal-100 text-teal-800",
 };
 
 export default function GridCell({
@@ -41,7 +47,7 @@ export default function GridCell({
   visitCount: number;
 }) {
   const [isPending, startTransition] = useTransition();
-  const all: Status[] = ["frei", "fd", "sd", "abenddienst", "buerodienst"];
+  const all: Status[] = ["frei", "urlaub", "krank", "fd", "sd", "abenddienst", "buerodienst", "beratung"];
 
   return (
     <details className="group relative">

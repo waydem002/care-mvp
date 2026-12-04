@@ -200,14 +200,14 @@ type VisitRow = {
   services: string[] | null;
   companion_name: string | null;
   staff_members: { full_name: string } | null;
-  patients: { full_name: string; address: string | null } | null;
+  patients: { full_name: string; address: string | null; entry_type?: string | null } | null;
 };
 
 export async function getVisitsForWeek(startDateKey: string, endDateKey: string): Promise<Visit[]> {
   const supabase = createClient();
   const { data, error } = await supabase
     .from("visits")
-    .select("*, staff_members(full_name), patients(full_name, address)")
+    .select("*, staff_members(full_name), patients(full_name, address, entry_type)")
     .gte("visit_date", startDateKey)
     .lte("visit_date", endDateKey)
     .order("visit_date", { ascending: true })
@@ -232,6 +232,7 @@ export async function getVisitsForWeek(startDateKey: string, endDateKey: string)
     staff_name: r.staff_members?.full_name ?? "Unknown",
     patient_name: r.patients?.full_name ?? "Unknown",
     patient_address: r.patients?.address ?? null,
+    patient_entry_type: (r.patients?.entry_type ?? "client") as "client" | "pause" | "office" | "evening",
   }));
 }
 
@@ -367,7 +368,7 @@ export async function getRecentVisits(beforeKey: string, days = 35): Promise<Vis
   const supabase = createClient();
   const { data, error } = await supabase
     .from("visits")
-    .select("*, staff_members(full_name), patients(full_name, address)")
+    .select("*, staff_members(full_name), patients(full_name, address, entry_type)")
     .gte("visit_date", fromKey)
     .lt("visit_date", beforeKey)
     .order("visit_date", { ascending: false });
@@ -390,6 +391,7 @@ export async function getRecentVisits(beforeKey: string, days = 35): Promise<Vis
     staff_name: r.staff_members?.full_name ?? "Unknown",
     patient_name: r.patients?.full_name ?? "Unknown",
     patient_address: r.patients?.address ?? null,
+    patient_entry_type: (r.patients?.entry_type ?? "client") as "client" | "pause" | "office" | "evening",
   })) as Visit[];
 }
 

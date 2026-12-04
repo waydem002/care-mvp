@@ -2,6 +2,12 @@
 
 Do this once. Plan about 45 minutes. Nothing here changes your data.
 
+## 0. Before real client data goes online (data protection)
+This app stores health-related client data and staff data. Do these first; see `PRIVACY-CHECKLIST.md`.
+- Use a **Vercel Pro** team, not Hobby. Hobby is limited to non-commercial personal use, and Vercel's data processing addendum covers Pro and Enterprise customers.
+- Keep the Supabase project in **Frankfurt (eu-central-1)**. `vercel.json` already sets the functions region to `fra1`.
+- Accept/sign the data processing agreements with **Supabase** and **Vercel** and keep a copy.
+
 ## 1. Put the code on GitHub
 1. Create a free GitHub account if needed, then a **private** repository, e.g. `care-planner`.
 2. In the project folder (not the zip) run: `git init`, `git add .`, `git commit -m "pilot"`, then the three commands GitHub shows (`git remote add origin …`, `git branch -M main`, `git push -u origin main`).
@@ -27,8 +33,8 @@ Supabase → Authentication → URL Configuration:
 Supabase → Authentication → Users → **Add user** (email + password). He logs in on the Vercel address.
 Do not give him your own login.
 
-## 5. If Vercel refuses because of the cron lines
-`vercel.json` contains reminder jobs that run every 5 minutes. As far as I know the free Vercel plan only allows daily cron jobs. The reminder jobs are not needed for tour planning, so for the pilot you can delete the whole `crons` block from `vercel.json` (keep `{}`), commit, and push again.
+## 5. About the cron lines
+`vercel.json` contains reminder jobs (every 5 and 15 minutes). They are not needed for tour planning. If a deploy complains about them, delete the `crons` block from `vercel.json` (keep `"regions": ["fra1"]`), commit, and push again.
 
 ## 6. Pilot rules
 - The online site and your local copy use the **same database**. Anything changed locally is real.

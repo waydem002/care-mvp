@@ -10,6 +10,7 @@ export type Patient = {
   notes: string | null;
   active: boolean;
   created_at: string;
+  entry_type?: "client" | "pause" | "office" | "evening";
 };
 
 export type Medication = {
@@ -132,9 +133,10 @@ export type Visit = {
   staff_name?: string;
   patient_name?: string;
   patient_address?: string | null;
+  patient_entry_type?: "client" | "pause" | "office" | "evening";
 };
 
-export type DayStatus = "frei" | "fd" | "sd" | "abenddienst" | "buerodienst";
+export type DayStatus = "frei" | "fd" | "sd" | "abenddienst" | "buerodienst" | "urlaub" | "krank" | "beratung";
 
 export type TourDayStatus = {
   id: string;

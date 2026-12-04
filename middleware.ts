@@ -36,6 +36,7 @@ export async function middleware(request: NextRequest) {
     request.nextUrl.pathname.startsWith("/staff") ||
     request.nextUrl.pathname.startsWith("/schedule") ||
     request.nextUrl.pathname.startsWith("/tours") ||
+    request.nextUrl.pathname.startsWith("/absences") ||
     request.nextUrl.pathname.startsWith("/requests") ||
     request.nextUrl.pathname.startsWith("/insurance-calculator") ||
     request.nextUrl.pathname.startsWith("/documents");
@@ -62,6 +63,7 @@ export const config = {
     "/staff/:path*",
     "/schedule/:path*",
     "/tours/:path*",
+    "/absences/:path*",
     "/requests/:path*",
     "/insurance-calculator/:path*",
     "/documents/:path*",

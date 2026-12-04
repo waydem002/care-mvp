@@ -3,6 +3,7 @@ import { getVisitsForWeek, getTourDayStatusForWeek } from "@/lib/queries";
 import { getWeekStart, getWeekDates, toDateKey } from "@/lib/calendar";
 import PrintButton from "@/components/PrintButton";
 import { daySummary, formatMinutes } from "@/lib/duration";
+import { isSpecial, specialInfo } from "@/lib/special";
 import type { Visit, TourDayStatus } from "@/lib/types";
 
 const dayNames = ["MON", "DIE", "MIT", "DON", "FRI", "SAT", "SON"];
@@ -42,12 +43,23 @@ const statusText: Record<string, string> = {
   sd: "SD",
   abenddienst: "Abenddienst",
   buerodienst: "Bürodienst",
+  urlaub: "Urlaub",
+  krank: "Krank",
+  beratung: "Beratung",
 };
 
 function hm(t: string | null): string {
   if (!t) return "";
   const [h, m] = t.slice(0, 5).split(":");
   return `${Number(h)}.${m}`;
+}
+
+function entryLabel(v: Visit): string {
+  return isSpecial(v.patient_entry_type) ? specialInfo[v.patient_entry_type].label : v.patient_name ?? "";
+}
+
+function entryBox(v: Visit): string {
+  return isSpecial(v.patient_entry_type) ? `border-2 font-bold ${specialInfo[v.patient_entry_type].box}` : "";
 }
 
 function timeText(v: Visit): string {
@@ -118,7 +130,7 @@ export default async function PrintToursPage({ searchParams }: { searchParams: {
       {carers.map((carer) => {
         const mine = visits.filter((v) => (v.staff_name ?? "Unknown") === carer);
         const myStatus = statuses.filter((s) => (s.staff_name ?? "Unknown") === carer);
-        const weekSpan = weekDates.reduce((n, day) => n + daySummary(mine.filter((v) => v.visit_date === toDateKey(day))).span, 0);
+        const weekSpan = weekDates.reduce((n, day) => n + daySummary(mine.filter((v) => v.visit_date === toDateKey(day))).net, 0);
 
         const dayData = weekDates.map((day, i) => {
           const key = toDateKey(day);
@@ -139,16 +151,16 @@ export default async function PrintToursPage({ searchParams }: { searchParams: {
                     </span>
                     {sum.count > 0 && (
                       <span className="text-[12.5px] font-normal">
-                        {formatMinutes(sum.span)}
-                        {sum.first ? ` (${sum.first}–${sum.last})` : ""} · {sum.count} Besuche
+                        {formatMinutes(sum.net)}
+                        {sum.first ? ` (${sum.first}–${sum.last})` : ""} · {sum.count} Besuche{sum.pause > 0 ? ` · Pause ${sum.pause} Min.${sum.deducted > 0 ? ` (${sum.deducted} abgezogen)` : ""}` : ""}
                       </span>
                     )}
                   </div>
                   {dayVisits.length > 0 ? (
                     <ul className="columns-3 gap-0 text-[13px] leading-snug">
                       {dayVisits.map((v) => (
-                        <li key={v.id} className="break-inside-avoid border-b border-r border-gray-300 px-2 py-[3px] [overflow-wrap:anywhere]">
-                          <span className="font-semibold">{v.patient_name}</span>{" "}
+                        <li key={v.id} className={`break-inside-avoid border-b border-r border-gray-300 px-2 py-[3px] [overflow-wrap:anywhere] ${entryBox(v)}`}>
+                          <span className="font-semibold">{entryLabel(v)}</span>{" "}
                           <span className="whitespace-nowrap tabular-nums">{timeText(v)}</span>
                           {v.tags && v.tags.length > 0 && (
                             <span className="ml-1 text-[11.5px] font-bold">{v.tags.map((t) => tagLabels[t] ?? t).join(", ")}</span>
@@ -161,7 +173,7 @@ export default async function PrintToursPage({ searchParams }: { searchParams: {
                   )}
                 </div>
               ))}
-              <p className="mt-1 text-xs font-semibold">Arbeitszeit gesamt (erster bis letzter Besuch): {formatMinutes(weekSpan)}</p>
+              <p className="mt-1 text-xs font-semibold">Arbeitszeit gesamt (erster bis letzter Eintrag, Pause über 30 Min. abgezogen): {formatMinutes(weekSpan)}</p>
               <p className="mt-0.5 text-[11px] text-gray-600">Erstellt von PDL/Stellv. PDL</p>
             </section>
           );
@@ -180,8 +192,8 @@ export default async function PrintToursPage({ searchParams }: { searchParams: {
                   </div>
                   {dayStatus.length > 0 && <p className="border-b border-gray-300 px-1 py-1 text-center text-[11px] font-bold">{statusLine(dayStatus)}</p>}
                   {dayVisits.map((v) => (
-                    <div key={v.id} className="break-inside-avoid border-b border-gray-300 px-1 py-[2px] text-[11px] leading-tight [overflow-wrap:anywhere]">
-                      <span className="font-semibold">{v.patient_name}</span>
+                    <div key={v.id} className={`break-inside-avoid border-b border-gray-300 px-1 py-[2px] text-[11px] leading-tight [overflow-wrap:anywhere] ${entryBox(v)}`}>
+                      <span className="font-semibold">{entryLabel(v)}</span>
                       {v.tags && v.tags.length > 0 && <span className="ml-1 text-[9px] font-bold">{v.tags.map((t) => tagShort[t] ?? t).join(", ")}</span>}{" "}
                       <span className="whitespace-nowrap text-[10.5px]">{timeText(v)}</span>
                     </div>
@@ -194,7 +206,7 @@ export default async function PrintToursPage({ searchParams }: { searchParams: {
                 <div key={key} className="min-w-0 border-r border-black px-1 py-1 text-center last:border-r-0">
                   {sum.count > 0 ? (
                     <>
-                      <div className="font-bold">{formatMinutes(sum.span)}</div>
+                      <div className="font-bold">{formatMinutes(sum.net)}</div>
                       {sum.first && <div className="whitespace-nowrap">{sum.first}–{sum.last}</div>}
                       <div>{sum.count} Besuche</div>
                     </>
@@ -204,7 +216,7 @@ export default async function PrintToursPage({ searchParams }: { searchParams: {
                 </div>
               ))}
             </div>
-            <p className="mt-1 text-xs font-semibold">Arbeitszeit gesamt (erster bis letzter Besuch): {formatMinutes(weekSpan)}</p>
+            <p className="mt-1 text-xs font-semibold">Arbeitszeit gesamt (erster bis letzter Eintrag, Pause über 30 Min. abgezogen): {formatMinutes(weekSpan)}</p>
             <p className="mt-0.5 text-[11px] text-gray-600">Erstellt von PDL/Stellv. PDL</p>
           </section>
         );

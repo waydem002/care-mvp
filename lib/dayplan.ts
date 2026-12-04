@@ -24,9 +24,11 @@ export type Column = {
   visits: Visit[];
 };
 
-export type DayPlan = { dateKey: string; weekStartKey: string; columns: Column[]; pool: PoolItem[]; scheduleMissing: boolean };
+export type SpecialEntry = { patientId: string; name: string; entryType: "pause" | "office" | "evening" };
 
-const statusLabels: Record<string, string> = { frei: "FREI", fd: "FD", sd: "SD", abenddienst: "Abend", buerodienst: "Büro" };
+export type DayPlan = { dateKey: string; weekStartKey: string; columns: Column[]; pool: PoolItem[]; specials: SpecialEntry[]; scheduleMissing: boolean };
+
+const statusLabels: Record<string, string> = { frei: "FREI", fd: "FD", sd: "SD", abenddienst: "Abend", buerodienst: "Büro", urlaub: "Urlaub", krank: "Krank", beratung: "Beratung" };
 const absenceLabels: Record<string, string> = { urlaub: "Urlaub", krank: "Krank", frei: "FREI", sonstiges: "abwesend" };
 
 export async function buildDayPlan(dateKey: string): Promise<DayPlan> {
@@ -63,7 +65,7 @@ export async function buildDayPlan(dateKey: string): Promise<DayPlan> {
   };
 
   const pool: PoolItem[] = due
-    .filter((d) => !d.skipped && patients.find((p) => p.id === d.patientId)?.active !== false)
+    .filter((d) => !d.skipped && patients.find((p) => p.id === d.patientId)?.active !== false && (patients.find((p) => p.id === d.patientId)?.entry_type ?? "client") === "client")
     .map((d) => ({
       patientId: d.patientId,
       name: d.name,
@@ -76,7 +78,7 @@ export async function buildDayPlan(dateKey: string): Promise<DayPlan> {
 
   const columns: Column[] = staff
     .filter((s) => s.active)
-    .sort((a, b) => (a.staff_type === b.staff_type ? a.full_name.localeCompare(b.full_name, "de") : a.staff_type === "care" ? -1 : 1))
+    .sort((a, b) => a.full_name.localeCompare(b.full_name, "de"))
     .map((s) => {
       const mine = statuses.filter((x) => x.staff_member_id === s.id);
       const ab = absences.find((a) => a.staff_member_id === s.id && a.start_date <= dateKey && a.end_date >= dateKey);
@@ -87,10 +89,22 @@ export async function buildDayPlan(dateKey: string): Promise<DayPlan> {
         name: s.full_name,
         type: s.staff_type,
         statuses: labels,
-        off: mine.some((x) => x.status === "frei") || !!ab,
+        off: mine.some((x) => x.status === "frei" || x.status === "urlaub" || x.status === "krank") || !!ab,
         visits: visits.filter((v) => v.staff_member_id === s.id).sort((a, b) => a.sequence_order - b.sequence_order),
       };
     });
 
-  return { dateKey, weekStartKey, columns, pool, scheduleMissing: schedule.tableMissing };
+  // Carers who are off that day (FREI, holiday, sick) go to the far right.
+  columns.sort(
+    (a, b) =>
+      Number(a.off) - Number(b.off) ||
+      (a.type === b.type ? 0 : a.type === "care" ? -1 : 1) ||
+      a.name.localeCompare(b.name, "de")
+  );
+
+  const specials: SpecialEntry[] = patients
+    .filter((p) => p.active && p.entry_type && p.entry_type !== "client")
+    .map((p) => ({ patientId: p.id, name: p.full_name, entryType: p.entry_type as "pause" | "office" | "evening" }));
+
+  return { dateKey, weekStartKey, columns, pool, specials, scheduleMissing: schedule.tableMissing };
 }

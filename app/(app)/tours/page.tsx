@@ -73,6 +73,9 @@ export default async function ToursPage({
       sd: "SD",
       abenddienst: "Abenddienst",
       buerodienst: "Bürodienst",
+      urlaub: "Urlaub",
+      krank: "Krank",
+      beratung: "Beratung",
     };
     return `${st.staff_name}: ${labels[st.status] ?? st.status}${st.companion_name ? ` (mit ${st.companion_name})` : ""}`;
   };
@@ -143,6 +146,7 @@ export default async function ToursPage({
         </Link>
         <GenerateWeekButton
           weekStartKey={startKey}
+          existingCount={visits.length}
           label={`${weekDates[0].toLocaleDateString("de-DE", { day: "numeric", month: "short" })} – ${weekDates[6].toLocaleDateString("de-DE", { day: "numeric", month: "short" })}`}
         />
       </div>

@@ -2,13 +2,14 @@ import Link from "next/link";
 import { getClientSchedule, getPatients, getTimeWindows } from "@/lib/queries";
 import FrequencySelect from "@/components/FrequencySelect";
 import TimeWindowManager from "@/components/TimeWindowManager";
+import AddCleaningClient from "@/components/AddCleaningClient";
 import ScheduleCell from "@/components/ScheduleCell";
 
 const days = ["MON", "DIE", "MIT", "DON", "FRI", "SAM", "SON"];
 
 export default async function ClientSchedulePage() {
   const [{ rows, tableMissing }, patients, windows] = await Promise.all([getClientSchedule(), getPatients(), getTimeWindows()]);
-  const sorted = patients.filter((p) => p.active).sort((a, b) => a.full_name.localeCompare(b.full_name, "de"));
+  const sorted = patients.filter((p) => p.active && (p.entry_type ?? "client") === "client").sort((a, b) => a.full_name.localeCompare(b.full_name, "de"));
   const value = (pid: string, wd: number, kind: "care" | "cleaning") =>
     rows.find((r) => r.patient_id === pid && r.weekday === wd && r.kind === kind)?.visits_per_day ?? 0;
 
@@ -76,6 +77,9 @@ export default async function ClientSchedulePage() {
       </div>
 
       {section("care", "Care visits (number of visits per day)", 4)}
+      <AddCleaningClient
+        candidates={sorted.filter((p) => !rows.some((r) => r.patient_id === p.id && r.kind === "cleaning")).map((p) => ({ id: p.id, name: p.full_name }))}
+      />
       {section("cleaning", "Cleaning (Carmen) — most clients every 2 weeks", 1)}
     </div>
   );

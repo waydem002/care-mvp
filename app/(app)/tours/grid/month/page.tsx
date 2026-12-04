@@ -37,7 +37,7 @@ export default async function MonthGridPage({ searchParams }: { searchParams: { 
         <div>
           <h1 className="text-2xl font-semibold text-ink">Monthly plan — {title}</h1>
           <p className="mt-1 text-sm text-muted">
-            F = FREI, FD / SD = early / late shift, A = evening duty, B = office duty, amber = holiday or sick (Absences page). Click a day to change it. Weekends are shaded.
+            F = FREI, U = Urlaub, K = Krank, FD / SD = early / late shift, A = evening duty, B = office duty, Be = Beratung. Longer holidays or sick leave can also be entered on the Absences page. Click a day to change it. Weekends are shaded.
           </p>
         </div>
         <div className="flex gap-2">
