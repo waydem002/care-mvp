@@ -1,3 +1,8 @@
+# Two ways to run the planner
+
+**Option A (recommended for one user): on his own computer.** See `LOCAL-SETUP.md`. No Vercel account, no Vercel contract.
+**Option B: on Vercel.** The steps below. Only needed if several people must open it from anywhere.
+
 # Putting the planner online for the pilot (Vercel + Supabase)
 
 Do this once. Plan about 45 minutes. Nothing here changes your data.
@@ -19,9 +24,6 @@ This app stores health-related client data and staff data. Do these first; see `
 3. Under **Environment Variables** add the same values as in your `.env.local`:
    - `NEXT_PUBLIC_SUPABASE_URL`
    - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
-   - `SUPABASE_SERVICE_ROLE_KEY`  (secret — never share)
-   - `CRON_SECRET`  (any long random text)
-   - optional: `OPENAI_API_KEY`, WhatsApp keys (leave empty for the pilot)
 4. Click **Deploy**.
 
 ## 3. Tell Supabase about the new web address
@@ -33,10 +35,7 @@ Supabase → Authentication → URL Configuration:
 Supabase → Authentication → Users → **Add user** (email + password). He logs in on the Vercel address.
 Do not give him your own login.
 
-## 5. About the cron lines
-`vercel.json` contains reminder jobs (every 5 and 15 minutes). They are not needed for tour planning. If a deploy complains about them, delete the `crons` block from `vercel.json` (keep `"regions": ["fra1"]`), commit, and push again.
-
-## 6. Pilot rules
+## 5. Pilot rules
 - The online site and your local copy use the **same database**. Anything changed locally is real.
 - Keep the Word plan running in parallel during the pilot.
 - Real client names are stored here: check the data-processing agreements (AVV) with Supabase and Vercel, and that the Supabase project stays in Frankfurt (eu-central-1).

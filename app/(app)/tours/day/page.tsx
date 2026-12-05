@@ -47,7 +47,7 @@ export default async function DayBoardPage({ searchParams }: { searchParams: { d
         </div>
       )}
 
-      <DayBoard dateKey={dateKey} columns={plan.columns} pool={plan.pool} specials={plan.specials} windows={windows} />
+      <DayBoard dateKey={dateKey} columns={plan.columns} pool={plan.pool} notDue={plan.notDue} specials={plan.specials} windows={windows} />
     </div>
   );
 }

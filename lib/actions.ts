@@ -790,7 +790,7 @@ export async function toggleEveningDuty(staffId: string, dateKey: string, on: bo
 export async function setDayStatus(
   staffId: string,
   dateKey: string,
-  status: "frei" | "fd" | "sd" | "abenddienst" | "buerodienst" | "urlaub" | "krank" | "beratung",
+  status: "frei" | "fd" | "sd" | "abenddienst" | "buerodienst" | "urlaub" | "krank" | "beratung" | "teambesprechung",
   on: boolean
 ) {
   const supabase = createClient();
@@ -807,7 +807,7 @@ export async function setDayStatus(
     // Shifts and tasks (FD, SD, Abend, Büro, Beratung) can be combined, but switch an off day off.
     const OFF = ["frei", "urlaub", "krank"];
     const WORK = ["fd", "sd", "abenddienst"];
-    const TASK = ["buerodienst", "beratung"];
+    const TASK = ["buerodienst", "beratung", "teambesprechung"];
     let clear: string[] = [];
     if (OFF.includes(status)) clear = [...OFF.filter((x) => x !== status), ...WORK, ...TASK];
     else clear = OFF;
@@ -1147,7 +1147,7 @@ export async function deleteTimeWindow(id: string) {
 
 
 // Put a client on Carmen's cleaning list: an existing client, or a new one typed in by name.
-export async function addCleaningClient(input: { patientId?: string; newName?: string; weekday: number; interval: 1 | 2 }) {
+export async function addCleaningClient(input: { patientId?: string; newName?: string; weekday: number; interval: 1 | 2; firstWeek?: string }) {
   const supabase = createClient();
   let patientId = input.patientId ?? "";
   if (!patientId) {
@@ -1165,7 +1165,7 @@ export async function addCleaningClient(input: { patientId?: string; newName?: s
         kind: "cleaning",
         visits_per_day: 1,
         interval_weeks: input.interval,
-        anchor_week: input.interval > 1 ? weekStartOfToday() : null,
+        anchor_week: input.interval > 1 ? input.firstWeek ?? weekStartOfToday() : null,
       },
     ],
     { onConflict: "patient_id,weekday,kind" }

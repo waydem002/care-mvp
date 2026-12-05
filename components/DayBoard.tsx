@@ -34,7 +34,7 @@ function overlapIds(visits: Visit[]): Set<string> {
   return out;
 }
 
-export default function DayBoard({ dateKey, columns, pool, specials, windows }: { dateKey: string; columns: Column[]; pool: PoolItem[]; specials: SpecialEntry[]; windows: WindowMap }) {
+export default function DayBoard({ dateKey, columns, pool, notDue, specials, windows }: { dateKey: string; columns: Column[]; pool: PoolItem[]; notDue: PoolItem[]; specials: SpecialEntry[]; windows: WindowMap }) {
   const [permanent, setPermanent] = useState(false);
   const [over, setOver] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -71,6 +71,21 @@ export default function DayBoard({ dateKey, columns, pool, specials, windows }: 
     startTransition(() => addVisitsBatch(staffId, dateKey, [{ patientId: sp.patientId, start: t.start, end: t.end, tags: [], services: [] }]));
   }
 
+  function moveSideways(v: Visit, col: Column, dir: -1 | 1) {
+    const idx = columns.findIndex((c) => c.id === col.id);
+    const target = columns[idx + dir];
+    if (target) startTransition(() => assignVisitToStaff(v.id, target.id, permanent));
+  }
+
+  function moveVertical(v: Visit, col: Column, dir: -1 | 1) {
+    const i = col.visits.findIndex((x) => x.id === v.id);
+    const j = i + dir;
+    if (i < 0 || j < 0 || j >= col.visits.length) return;
+    const ids = col.visits.map((x) => x.id);
+    [ids[i], ids[j]] = [ids[j], ids[i]];
+    startTransition(() => reorderVisits(col.id, dateKey, ids));
+  }
+
   function onColumnDrop(e: React.DragEvent, col: Column) {
     e.preventDefault();
     setOver(null);
@@ -81,7 +96,7 @@ export default function DayBoard({ dateKey, columns, pool, specials, windows }: 
       const sp = specials.find((x) => x.patientId === data.patientId);
       if (sp) assignSpecial(sp, col.id);
     } else if (data.type === "client") {
-      const item = pool.find((p) => p.patientId === data.patientId);
+      const item = [...pool, ...notDue].find((p) => p.patientId === data.patientId && (!data.kind || p.kind === data.kind));
       if (item) assignClient(item, col.id);
     } else if (data.type === "visit" && data.fromStaffId !== col.id) {
       startTransition(() => assignVisitToStaff(data.id, col.id, permanent));
@@ -206,7 +221,7 @@ export default function DayBoard({ dateKey, columns, pool, specials, windows }: 
                   draggable={state !== 2}
                   onDragStart={(e) => {
                     e.dataTransfer.effectAllowed = "move";
-                    e.dataTransfer.setData(MIME, JSON.stringify({ type: "client", patientId: p.patientId }));
+                    e.dataTransfer.setData(MIME, JSON.stringify({ type: "client", patientId: p.patientId, kind: p.kind }));
                   }}
                   className={`rounded-md border px-2 py-1 text-[13px] ${
                     state === 0
@@ -274,6 +289,37 @@ export default function DayBoard({ dateKey, columns, pool, specials, windows }: 
                 </li>
               ))}
           </ul>
+          {notDue.length > 0 && (
+            <details className="border-t border-border">
+              <summary className="cursor-pointer px-3 py-2 text-xs font-semibold text-ink">
+                Cleaning not due this week ({notDue.length})
+              </summary>
+              <ul className="space-y-1.5 p-2 pt-0">
+                {notDue.map((p) => (
+                  <li
+                    key={p.patientId + "-nd"}
+                    draggable
+                    onDragStart={(e) => {
+                      e.dataTransfer.effectAllowed = "move";
+                      e.dataTransfer.setData(MIME, JSON.stringify({ type: "client", patientId: p.patientId, kind: p.kind }));
+                    }}
+                    className="cursor-grab rounded-md border border-dashed border-border bg-paper px-2 py-1 text-[13px] active:cursor-grabbing"
+                  >
+                    <div className="font-medium text-ink">{p.name} <span className="text-[11px] font-normal text-muted">(cleaning, every 2 weeks)</span></div>
+                    <select
+                      value=""
+                      disabled={isPending}
+                      onChange={(e) => e.target.value && assignClient(p, e.target.value)}
+                      className="mt-1 w-full rounded border border-border bg-surface px-1.5 py-1 text-[11px] text-ink"
+                    >
+                      <option value="">Assign anyway to…</option>
+                      {columns.filter((c) => c.type === "cleaning").map((c) => (<option key={c.id} value={c.id}>{c.name}</option>))}
+                    </select>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
         </aside>
 
         {/* carer columns */}
@@ -395,6 +441,13 @@ export default function DayBoard({ dateKey, columns, pool, specials, windows }: 
                           {v.notes?.includes("Vertretung") ? " · cover" : ""}
                         </button>
                       )}
+                      <div className="mt-0.5 flex items-center gap-0.5 text-[11px] text-muted">
+                        {([["◀", () => moveSideways(v, col, -1), "Move to the carer on the left"], ["▲", () => moveVertical(v, col, -1), "Move up"], ["▼", () => moveVertical(v, col, 1), "Move down"], ["▶", () => moveSideways(v, col, 1), "Move to the carer on the right"]] as [string, () => void, string][]).map(([sym, fn, tip]) => (
+                          <button key={sym} type="button" title={tip} disabled={isPending} onClick={fn} className="rounded border border-border bg-surface px-1.5 leading-4 hover:bg-paper disabled:opacity-50">
+                            {sym}
+                          </button>
+                        ))}
+                      </div>
                       {windowOk(v, windows) === true && <div className="text-[10px] font-semibold text-sky-800">🔒 {describeWindows(windows[v.patient_id])}</div>}
                       {windowOk(v, windows) === false && <div className="text-[10px] font-semibold text-red-700">⚠ needs {describeWindows(windows[v.patient_id])}</div>}
                       {!compact && (v.services?.length > 0 || v.tags?.length > 0) && (

@@ -3,11 +3,19 @@
 import { useState, useTransition } from "react";
 import { addCleaningClient } from "@/lib/actions";
 
+function mondayOffset(weeks: number): string {
+  const d = new Date();
+  d.setUTCHours(0, 0, 0, 0);
+  d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7) + weeks * 7);
+  return d.toISOString().slice(0, 10);
+}
+
 export default function AddCleaningClient({ candidates }: { candidates: { id: string; name: string }[] }) {
   const [patientId, setPatientId] = useState("");
   const [newName, setNewName] = useState("");
   const [weekday, setWeekday] = useState(1);
   const [interval, setIntervalValue] = useState<1 | 2>(2);
+  const [firstWeek, setFirstWeek] = useState(0);
   const [message, setMessage] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
   const input = "rounded border border-border bg-surface px-2 py-1.5 text-sm text-ink";
@@ -41,16 +49,26 @@ export default function AddCleaningClient({ candidates }: { candidates: { id: st
             <option value={1}>Every week</option>
           </select>
         </label>
+        {interval === 2 && (
+          <label className="text-xs text-muted">
+            First due
+            <select className={`${input} mt-1 block`} value={firstWeek} onChange={(e) => setFirstWeek(Number(e.target.value))}>
+              <option value={0}>This week</option>
+              <option value={1}>Next week</option>
+              <option value={2}>In 2 weeks</option>
+            </select>
+          </label>
+        )}
         <button
           type="button"
           disabled={isPending || (!patientId && !newName.trim())}
           onClick={() =>
             startTransition(async () => {
               try {
-                await addCleaningClient({ patientId: patientId || undefined, newName, weekday, interval });
+                await addCleaningClient({ patientId: patientId || undefined, newName, weekday, interval, firstWeek: mondayOffset(firstWeek) });
                 setPatientId("");
                 setNewName("");
-                setMessage("Added. This week counts as a due week for the 2-week rhythm.");
+                setMessage(interval === 2 ? "Added. Between the due weeks the client shows under \"Cleaning not due this week\" on the day board." : "Added.");
               } catch {
                 setMessage("Could not add. Please try again.");
               }

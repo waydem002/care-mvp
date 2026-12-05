@@ -3,7 +3,11 @@
 The planner stores client names, addresses and care routines (health-related data, a special category under Art. 9 GDPR) and staff data.
 Please go through this list with the company's data protection officer or a data protection lawyer.
 
-## Contracts and location
+## If the planner runs on his own computer (LocalSetup)
+- [ ] Vercel contract not needed. Supabase agreement still needed.
+- [ ] Computer protected: password, disk encryption, screen lock; `.env.local` only on that computer.
+
+## Contracts and location (Vercel option)
 - [ ] Vercel **Pro** plan (Hobby is for non-commercial use; the DPA covers Pro/Enterprise).
 - [ ] Data processing agreements (Art. 28 GDPR / AVV) accepted or signed with **Supabase** and **Vercel**; copies filed.
 - [ ] Supabase project region: Frankfurt (eu-central-1). Vercel functions region: fra1 (set in `vercel.json`).
@@ -23,8 +27,8 @@ Please go through this list with the company's data protection officer or a data
 - [ ] Confidentiality duties for people with access to client data (professional secrecy rules for care staff, e.g. § 203 StGB, apply to outside service providers too: ask the lawyer).
 - [ ] Process for data subject requests, deletion and data breaches (72-hour notice).
 
-## Keep off during the pilot
-- [ ] `OPENAI_API_KEY` empty (document search would send text to OpenAI in the US).
-- [ ] WhatsApp keys empty (messages go through Meta).
+## Scope
+- [x] The current app no longer exposes the reminder, booking, document-search, or cron pages/routes.
+- [ ] Removing app pages/routes does not remove legacy database tables, RLS policies, or server-side code. Review and restrict these separately; confirm no public policies or unused integrations can process data.
 - [ ] No phone numbers or birth dates loaded into the planner unless needed.
-- [ ] The public booking form `/book` has a privacy notice and consent text before it is used.
+- [ ] Set and implement an audit-log retention period with the data protection officer; the app does not currently enforce a 90-day retention period.

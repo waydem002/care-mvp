@@ -14,7 +14,7 @@ export type PlanStaff = {
 export type PlanStatus = {
   staff_member_id: string;
   status_date: string;
-  status: "frei" | "fd" | "sd" | "abenddienst" | "buerodienst" | "urlaub" | "krank" | "beratung";
+  status: "frei" | "fd" | "sd" | "abenddienst" | "buerodienst" | "urlaub" | "krank" | "beratung" | "teambesprechung";
   companion_name: string | null;
 };
 

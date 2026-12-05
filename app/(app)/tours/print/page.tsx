@@ -46,6 +46,7 @@ const statusText: Record<string, string> = {
   urlaub: "Urlaub",
   krank: "Krank",
   beratung: "Beratung",
+  teambesprechung: "Teambesprechung",
 };
 
 function hm(t: string | null): string {

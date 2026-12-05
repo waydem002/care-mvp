@@ -76,6 +76,7 @@ export default async function ToursPage({
       urlaub: "Urlaub",
       krank: "Krank",
       beratung: "Beratung",
+      teambesprechung: "Teambesprechung",
     };
     return `${st.staff_name}: ${labels[st.status] ?? st.status}${st.companion_name ? ` (mit ${st.companion_name})` : ""}`;
   };

@@ -5,15 +5,11 @@ import { usePathname, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 
 const links = [
-  { href: "/dashboard", label: "Today" },
   { href: "/patients", label: "Patients" },
-  { href: "/reminders", label: "Reminder schedule" },
   { href: "/staff", label: "Staff" },
   { href: "/tours", label: "Tours" },
   { href: "/absences", label: "Absences" },
-  { href: "/requests", label: "Booking requests" },
   { href: "/insurance-calculator", label: "Insurance calculator" },
-  { href: "/documents", label: "Documents" },
 ];
 
 export default function Sidebar() {
@@ -32,7 +28,7 @@ export default function Sidebar() {
       <div>
         <div className="px-5 py-6">
           <p className="text-lg font-semibold leading-tight">Pflege Admin</p>
-          <p className="text-sm text-white/60">Medication reminders</p>
+          <p className="text-sm text-white/60">Tour planner</p>
         </div>
         <nav className="flex flex-col gap-1 px-3">
           {links.map((link) => {

@@ -3,7 +3,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Pflege Admin — Medication Reminders",
-  description: "Medication reminder dashboard for care staff",
+  description: "Tour planner for the care service",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

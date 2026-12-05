@@ -1,5 +1,5 @@
 import { getVisitsForWeek, getStaffMembers, getPatients, getTourDayStatusForWeek, getAbsences, getClientSchedule, getScheduleSkips, getRecentVisits } from "@/lib/queries";
-import { computeDue, isoWeekday } from "@/lib/schedule";
+import { computeDue, isoWeekday, dueInWeek } from "@/lib/schedule";
 import { getWeekStart, toDateKey } from "@/lib/calendar";
 import type { Visit } from "@/lib/types";
 
@@ -26,9 +26,9 @@ export type Column = {
 
 export type SpecialEntry = { patientId: string; name: string; entryType: "pause" | "office" | "evening" };
 
-export type DayPlan = { dateKey: string; weekStartKey: string; columns: Column[]; pool: PoolItem[]; specials: SpecialEntry[]; scheduleMissing: boolean };
+export type DayPlan = { dateKey: string; weekStartKey: string; columns: Column[]; pool: PoolItem[]; notDue: PoolItem[]; specials: SpecialEntry[]; scheduleMissing: boolean };
 
-const statusLabels: Record<string, string> = { frei: "FREI", fd: "FD", sd: "SD", abenddienst: "Abend", buerodienst: "Büro", urlaub: "Urlaub", krank: "Krank", beratung: "Beratung" };
+const statusLabels: Record<string, string> = { frei: "FREI", fd: "FD", sd: "SD", abenddienst: "Abend", buerodienst: "Büro", urlaub: "Urlaub", krank: "Krank", beratung: "Beratung", teambesprechung: "Teambesprechung" };
 const absenceLabels: Record<string, string> = { urlaub: "Urlaub", krank: "Krank", frei: "FREI", sonstiges: "abwesend" };
 
 export async function buildDayPlan(dateKey: string): Promise<DayPlan> {
@@ -76,6 +76,24 @@ export async function buildDayPlan(dateKey: string): Promise<DayPlan> {
       usual: usualFor(d.patientId, d.kind),
     }));
 
+  // Cleaning clients who have this weekday on their list but are not due in this week (every-2-weeks rhythm).
+  const cleaningDoneToday = new Set(
+    visits.filter((v) => v.tags?.includes("reinigung") || cleaningIds.has(v.staff_member_id)).map((v) => v.patient_id)
+  );
+  const notDue: PoolItem[] = schedule.rows
+    .filter((r) => r.kind === "cleaning" && r.weekday === wd && !dueInWeek(dateKey, r.interval_weeks ?? 1, r.anchor_week ?? null))
+    .filter((r) => patients.find((p) => p.id === r.patient_id)?.active !== false && !cleaningDoneToday.has(r.patient_id) && !skips.includes(r.patient_id))
+    .map((r) => ({
+      patientId: r.patient_id,
+      name: names.get(r.patient_id) ?? "—",
+      kind: "cleaning" as const,
+      required: 1,
+      assigned: 0,
+      remaining: 1,
+      usual: usualFor(r.patient_id, "cleaning"),
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name, "de"));
+
   const columns: Column[] = staff
     .filter((s) => s.active)
     .sort((a, b) => a.full_name.localeCompare(b.full_name, "de"))
@@ -106,5 +124,5 @@ export async function buildDayPlan(dateKey: string): Promise<DayPlan> {
     .filter((p) => p.active && p.entry_type && p.entry_type !== "client")
     .map((p) => ({ patientId: p.id, name: p.full_name, entryType: p.entry_type as "pause" | "office" | "evening" }));
 
-  return { dateKey, weekStartKey, columns, pool, specials, scheduleMissing: schedule.tableMissing };
+  return { dateKey, weekStartKey, columns, pool, notDue, specials, scheduleMissing: schedule.tableMissing };
 }

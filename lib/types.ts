@@ -136,7 +136,7 @@ export type Visit = {
   patient_entry_type?: "client" | "pause" | "office" | "evening";
 };
 
-export type DayStatus = "frei" | "fd" | "sd" | "abenddienst" | "buerodienst" | "urlaub" | "krank" | "beratung";
+export type DayStatus = "frei" | "fd" | "sd" | "abenddienst" | "buerodienst" | "urlaub" | "krank" | "beratung" | "teambesprechung";
 
 export type TourDayStatus = {
   id: string;
